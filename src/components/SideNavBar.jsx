@@ -46,78 +46,72 @@ import logoImg from "../assets/logo.jpg";
  * bounce back to the dashboard.
  */
 
-/** Groups, in the order an operator needs them. */
-const NAV_GROUPS = [
+/** Groups, in the enterprise operational order. */
+export const NAV_GROUPS = [
+  {
+    id: "overview",
+    title: "Overview",
+    items: [
+      { to: "/dashboard", label: "Dashboard", icon: "space_dashboard" },
+      { to: "/live-command", label: "Live Command Center", icon: "radar" },
+    ],
+  },
   {
     id: "operations",
     title: "Operations",
     items: [
-      { to: "/dashboard", label: "Dashboard", icon: "space_dashboard" },
       { to: "/orders", label: "Orders", icon: "receipt_long", badge: "activeOrders" },
-      { to: "/live-command", label: "Live Radar", icon: "radar" },
       { to: "/delivery-tracking", label: "Delivery Tracking", icon: "share_location" },
       { to: "/delivery-partners", label: "Delivery Partners", icon: "two_wheeler" },
     ],
   },
   {
-    id: "catalog",
-    title: "Catalog",
+    id: "food-subscriptions",
+    title: "Food & Subscriptions",
     items: [
       { to: "/menu", label: "Menu", icon: "restaurant_menu" },
       { to: "/categories", label: "Categories", icon: "category" },
       { to: "/diet-foods", label: "Diet Foods", icon: "nutrition" },
       { to: "/diet-categories", label: "Diet Categories", icon: "eco" },
-    ],
-  },
-  {
-    id: "subscriptions",
-    title: "Subscriptions",
-    items: [
       { to: "/subscriptions", label: "Subscriptions", icon: "event_repeat" },
       { to: "/meal-plans", label: "Meal Plans", icon: "calendar_month" },
       { to: "/nutrition", label: "Nutrition", icon: "monitor_heart" },
     ],
   },
   {
-    id: "customers",
-    title: "Customers",
+    id: "customers-growth",
+    title: "Customers & Growth",
     items: [
       { to: "/customers", label: "Customers", icon: "group" },
-      { to: "/wallet", label: "Wallet", icon: "account_balance_wallet" },
+      { to: "/coupons", label: "Coupons", icon: "confirmation_number" },
+      { to: "/deals", label: "Deals", icon: "sell" },
       { to: "/reviews", label: "Reviews", icon: "reviews" },
-      { to: "/support", label: "Support", icon: "support_agent" },
-    ],
-  },
-  {
-    id: "marketing",
-    title: "Marketing",
-    items: [
       { to: "/theme-studio", label: "Theme Studio", icon: "palette" },
       { to: "/push-campaigns", label: "Push Campaigns", icon: "campaign" },
       { to: "/banners", label: "Banners", icon: "view_carousel" },
-      { to: "/coupons", label: "Coupons", icon: "confirmation_number" },
-      { to: "/deals", label: "Deals", icon: "sell" },
       { to: "/diet-offers-banners", label: "Diet Offers", icon: "local_offer" },
       { to: "/promo-cards", label: "Promo Cards", icon: "style" },
       { to: "/media-library", label: "Media Library", icon: "perm_media" },
     ],
   },
   {
-    id: "insights",
-    title: "Insights",
+    id: "finance",
+    title: "Finance & Analytics",
     items: [
-      { to: "/analytics", label: "Analytics", icon: "monitoring" },
+      { to: "/wallet", label: "Wallet & Payments", icon: "account_balance_wallet" },
       { to: "/reports", label: "Reports", icon: "summarize" },
+      { to: "/analytics", label: "Analytics", icon: "monitoring" },
     ],
   },
   {
-    id: "system",
-    title: "System",
+    id: "business-mgmt",
+    title: "Business Management",
     items: [
+      { to: "/support", label: "Support", icon: "support_agent" },
       { to: "/service-areas", label: "Service Areas", icon: "pin_drop" },
-      { to: "/settings", label: "Settings", icon: "settings" },
-      { to: "/security", label: "Security", icon: "shield" },
+      { to: "/security", label: "Security & Staff", icon: "shield" },
       { to: "/security-settings", label: "Security Settings", icon: "admin_panel_settings" },
+      { to: "/settings", label: "Settings", icon: "settings" },
     ],
   },
 ];
