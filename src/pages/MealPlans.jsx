@@ -283,10 +283,26 @@ export const MealPlans = () => {
         0
       );
 
+      const durationVal = formData.durationDays || (formData.planType === 'MONTHLY' ? 30 : 7);
+      const lowerDays = String(formData.availableDays || "").toLowerCase();
+      let deliveryDays = durationVal;
+      if (lowerDays.includes("5") || lowerDays.includes("mon-fri") || lowerDays.includes("weekdays")) {
+        deliveryDays = Math.round((durationVal / 7) * 5);
+      } else if (lowerDays.includes("6") || lowerDays.includes("mon-sat")) {
+        deliveryDays = Math.round((durationVal / 7) * 6);
+      }
+      const slotsList = formData.coveredSlots && formData.coveredSlots.length > 0
+        ? formData.coveredSlots
+        : ["breakfast", "lunch", "snacks", "dinner"];
+      const mealsPerDayVal = slotsList.length;
+      const totalEntitlementsVal = deliveryDays * mealsPerDayVal;
+      const effectivePriceNum = (discountedPriceNum > 0 && discountedPriceNum < priceNum) ? discountedPriceNum : priceNum;
+      const avgMealPriceVal = totalEntitlementsVal > 0 ? Math.round((effectivePriceNum / totalEntitlementsVal) * 100) / 100 : 0;
+
       const payload = {
         ...formData,
         subscriptionType: String(formData.subscriptionType || "diet").toLowerCase(),
-        coveredSlots: formData.coveredSlots || ["breakfast", "lunch", "snacks", "dinner"],
+        coveredSlots: slotsList,
         slotMeals: cleanedSlots,
         slotMealNames: slotMealNames(cleanedSlots),
         // Display strings regenerated from the typed rows so the card text and
@@ -295,13 +311,19 @@ export const MealPlans = () => {
         price: priceNum,
         discountedPrice: discountedPriceNum,
         discount: discountText,
+        durationDays: durationVal,
+        deliveryDaysCount: deliveryDays,
+        totalEntitlements: totalEntitlementsVal,
+        averageMealPrice: avgMealPriceVal,
+        version: (editingPlan?.version || 0) + 1,
+        updatedAt: new Date().toISOString(),
         caloriesPerDay: caloriesVal,
         calories: caloriesVal,
         protein: parseFieldInt(formData.protein, 0),
         carbs: parseFieldInt(formData.carbs, 0),
         fats: parseFieldInt(formData.fats, 0),
         fiber: parseFieldInt(formData.fiber, 0),
-        mealsPerDay: parseFieldInt(formData.mealsPerDay, 3),
+        mealsPerDay: mealsPerDayVal,
         maxSubscribers: parseFieldInt(formData.maxSubscribers, 100),
       };
 
@@ -395,8 +417,20 @@ export const MealPlans = () => {
 
                 <div className="p-5 space-y-3">
                   <div>
-                    <h3 className="font-bold text-slate-800 dark:text-slate-100 text-base">{plan.title}</h3>
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-bold text-slate-800 dark:text-slate-100 text-base">{plan.title}</h3>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                        v{plan.version || 1}
+                      </span>
+                    </div>
                     <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5">{plan.subtitle}</p>
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {(plan.coveredSlots || ["breakfast", "lunch", "snacks", "dinner"]).map((s) => (
+                        <span key={s} className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800 capitalize">
+                          {s}
+                        </span>
+                      ))}
+                    </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-2">{plan.description}</p>
                   </div>
 
@@ -723,15 +757,26 @@ export const MealPlans = () => {
 
               {/* Covered Slots Selection */}
               <div className="space-y-3 pt-2">
-                <h3 className="text-xs font-bold uppercase text-emerald-600 dark:text-emerald-400 tracking-wider">
-                  4b. Subscription Coverage
-                </h3>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-bold uppercase text-emerald-600 dark:text-emerald-400 tracking-wider">
+                    4b. Subscription Meal Slots &amp; Combinations
+                  </h3>
+                  <span className="text-[11px] font-bold text-slate-500">
+                    {(formData.coveredSlots || []).length} Slots Selected
+                  </span>
+                </div>
+
+                {/* Quick Presets */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {[
-                    { id: "all", label: "Full Day", slots: ["breakfast", "lunch", "snacks", "dinner"] },
+                    { id: "all", label: "Full Day (All 4)", slots: ["breakfast", "lunch", "snacks", "dinner"] },
+                    { id: "bld", label: "B'fast + Lunch + Dinner", slots: ["breakfast", "lunch", "dinner"] },
                     { id: "breakfast", label: "Breakfast Only", slots: ["breakfast"] },
                     { id: "lunch", label: "Lunch Only", slots: ["lunch"] },
                     { id: "dinner", label: "Dinner Only", slots: ["dinner"] },
+                    { id: "bl", label: "B'fast + Lunch", slots: ["breakfast", "lunch"] },
+                    { id: "bd", label: "B'fast + Dinner", slots: ["breakfast", "dinner"] },
+                    { id: "ld", label: "Lunch + Dinner", slots: ["lunch", "dinner"] },
                   ].map((t) => {
                     const active = (formData.coveredSlots || []).length === t.slots.length && 
                                    t.slots.every(s => (formData.coveredSlots || []).includes(s));
@@ -740,21 +785,98 @@ export const MealPlans = () => {
                         type="button"
                         key={t.id}
                         onClick={() => setFormData({ ...formData, coveredSlots: t.slots, mealsPerDay: t.slots.length })}
-                        className={`text-center px-2 py-2 rounded-xl border-2 transition ${
+                        className={`text-center px-2 py-1.5 rounded-xl border-2 transition ${
                           active
                             ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-900/20"
                             : "border-slate-200 dark:border-slate-700 hover:border-emerald-300"
                         }`}
                       >
-                        <p className={`text-xs font-bold ${active ? "text-emerald-700" : "text-slate-700 dark:text-slate-200"}`}>
+                        <p className={`text-[11px] font-bold ${active ? "text-emerald-700 dark:text-emerald-300" : "text-slate-700 dark:text-slate-200"}`}>
                           {t.label}
                         </p>
                       </button>
                     );
                   })}
                 </div>
+
+                {/* Individual Multi-Select Checkboxes */}
+                <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700">
+                  <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-2">
+                    Custom Slot Selection (Toggle Individual Meals):
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {SLOTS.map((slot) => {
+                      const isChecked = (formData.coveredSlots || []).includes(slot.id);
+                      return (
+                        <label
+                          key={slot.id}
+                          className={`flex items-center gap-2 p-2 rounded-lg border cursor-pointer select-none transition ${
+                            isChecked
+                              ? "bg-white dark:bg-slate-800 border-emerald-500 text-emerald-800 dark:text-emerald-200 shadow-xs"
+                              : "border-slate-200 dark:border-slate-700 opacity-70"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={(e) => {
+                              const cur = new Set(formData.coveredSlots || []);
+                              if (e.target.checked) cur.add(slot.id);
+                              else cur.delete(slot.id);
+                              const next = SLOTS.filter(s => cur.has(s.id)).map(s => s.id);
+                              setFormData({
+                                ...formData,
+                                coveredSlots: next,
+                                mealsPerDay: next.length || 1,
+                              });
+                            }}
+                            className="rounded text-emerald-600 focus:ring-emerald-500"
+                          />
+                          <span className="text-xs font-bold">{slot.icon} {slot.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Live Entitlement & Value Preview */}
+                {(() => {
+                  const dVal = formData.durationDays || (formData.planType === 'MONTHLY' ? 30 : 7);
+                  const lDays = String(formData.availableDays || "").toLowerCase();
+                  let delDays = dVal;
+                  if (lDays.includes("5") || lDays.includes("mon-fri") || lDays.includes("weekdays")) {
+                    delDays = Math.round((dVal / 7) * 5);
+                  } else if (lDays.includes("6") || lDays.includes("mon-sat")) {
+                    delDays = Math.round((dVal / 7) * 6);
+                  }
+                  const sCount = (formData.coveredSlots || []).length || 1;
+                  const totMeals = delDays * sCount;
+                  const pr = parseFloat(formData.price) || 0;
+                  const dPr = parseFloat(formData.discountedPrice) || pr;
+                  const effPr = (dPr > 0 && dPr < pr) ? dPr : pr;
+                  const avgPr = totMeals > 0 ? (effPr / totMeals) : 0;
+                  return (
+                    <div className="p-3 bg-emerald-500/10 dark:bg-emerald-950/30 border border-emerald-500/30 rounded-xl flex items-center justify-between text-xs">
+                      <div>
+                        <span className="font-extrabold text-emerald-800 dark:text-emerald-300">
+                          {totMeals} Total Meal Entitlements
+                        </span>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          {sCount} meals/day × {delDays} delivery days ({formData.availableDays || "Everyday"})
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <span className="font-black text-emerald-700 dark:text-emerald-300 text-sm">
+                          ₹{avgPr.toFixed(0)} <span className="text-[10px] font-normal text-slate-500">/ meal</span>
+                        </span>
+                        <p className="text-[10px] text-slate-400">Proration unit value</p>
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 <p className="text-[11px] text-slate-400">
-                  Select which meals the customer will receive each day. The customer app will hide the selection tabs for slots that are not covered by this package.
+                  Select which meals the customer will receive each day. The customer app and kitchen dispatches will dynamically adapt to these covered slots.
                 </p>
               </div>
 

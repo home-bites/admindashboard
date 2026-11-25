@@ -3,6 +3,8 @@ import { useUiStore } from "../store/uiStore";
 import { useAuthStore } from "../store/authStore";
 import { useSeasonalThemeStore, BUILT_IN_THEMES } from "../store/seasonalThemeStore";
 import { uploadFile } from "../firebase/storage";
+import { optimizeImage } from "../utils/imageOptimizer";
+import { AssetOptimizationModal } from "../components/AssetOptimizationModal";
 
 export const LAUNCHER_ICONS = [
   { key: "homebites_default", legacyKey: "default", name: "Classic HomeBites", color: "#0B4D3B", icon: "restaurant", img: "/app_icons/homebites_default.png", desc: "Core emerald green with golden spoon" },
@@ -46,6 +48,12 @@ export const ThemeStudio = () => {
   const [isPublishing, setIsPublishing] = useState(false);
   const [isRollbackRunning, setIsRollbackRunning] = useState(false);
 
+  // Asset optimization modal state
+  const [optimizationData, setOptimizationData] = useState(null);
+  const [showOptimizationModal, setShowOptimizationModal] = useState(false);
+  const [pendingUploadField, setPendingUploadField] = useState(null);
+  const [isOptimizing, setIsOptimizing] = useState(false);
+
   // Filter in Library
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -86,7 +94,7 @@ export const ThemeStudio = () => {
     }));
   };
 
-  // Handle asset upload
+  // Handle asset upload with intelligent client-side optimization
   const handleAssetUpload = async (e, field) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -94,8 +102,8 @@ export const ThemeStudio = () => {
     // Reset input value so re-selecting same file triggers change
     e.target.value = "";
 
-    if (uploadingField) {
-      addToast({ type: "info", message: "Another asset is currently uploading. Please wait." });
+    if (uploadingField || isOptimizing) {
+      addToast({ type: "info", message: "Another asset operation is in progress. Please wait." });
       return;
     }
 
@@ -118,29 +126,58 @@ export const ThemeStudio = () => {
 
     const allowedTypes = ["image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif", "video/mp4"];
     const isMediaByName = file.name?.toLowerCase().endsWith(".gif") || file.name?.toLowerCase().endsWith(".mp4");
-    if (!allowedTypes.includes(file.type.toLowerCase()) && !isMediaByName && !file.type?.startsWith("video/")) {
+    if (!allowedTypes.includes(file.type?.toLowerCase()) && !isMediaByName && !file.type?.startsWith("video/")) {
       addToast({ type: "error", message: "Invalid file type: Only PNG, JPEG, WebP, GIF, and MP4 files are permitted." });
       return;
     }
 
-    const MAX_SIZE = 5 * 1024 * 1024;
-    if (file.size > MAX_SIZE) {
-      addToast({ type: "error", message: `Image exceeds 5 MB limit (${(file.size / (1024 * 1024)).toFixed(1)} MB). Please select a smaller image.` });
+    const MAX_RAW_SIZE = 12 * 1024 * 1024;
+    if (file.size > MAX_RAW_SIZE) {
+      addToast({ type: "error", message: `File exceeds 12 MB limit (${(file.size / (1024 * 1024)).toFixed(1)} MB). Please select a file under 12 MB.` });
       return;
     }
 
-    setUploadingField(field);
-    setUploadProgress(10);
+    setIsOptimizing(true);
+    addToast({ type: "info", message: "Analyzing and compressing asset dimensions..." });
+
     try {
-      const sanitizedName = file.name.replace(/[^a-zA-Z0-9._-]/g, "");
-      const path = `theme-assets/${field}_${Date.now()}_${sanitizedName}`;
-      const url = await uploadFile(file, path, (pct) => setUploadProgress(pct));
+      const result = await optimizeImage(file, field);
+      setOptimizationData(result);
+      setPendingUploadField(field);
+      setShowOptimizationModal(true);
+    } catch (optErr) {
+      console.error("[ThemeStudio] Optimization failed:", optErr);
+      addToast({ type: "error", message: `Optimization failed: ${optErr.message}` });
+    } finally {
+      setIsOptimizing(false);
+    }
+  };
+
+  // Confirm and upload the optimized asset to Firebase Storage
+  const handleConfirmOptimizedUpload = async () => {
+    if (!optimizationData || !pendingUploadField) return;
+
+    const fileToUpload = optimizationData.optimizedFile || optimizationData.optimizedBlob;
+    setUploadingField(pendingUploadField);
+    setUploadProgress(10);
+
+    try {
+      const sanitizedName = fileToUpload.name.replace(/[^a-zA-Z0-9._-]/g, "");
+      const path = `theme-assets/${pendingUploadField}_${Date.now()}_${sanitizedName}`;
+      const url = await uploadFile(fileToUpload, path, (pct) => setUploadProgress(pct));
 
       setSelectedTheme((prev) => ({
         ...prev,
-        [field]: url,
+        [pendingUploadField]: url,
       }));
-      addToast({ type: "success", message: "Asset uploaded and linked to theme successfully!" });
+
+      addToast({
+        type: "success",
+        message: `Asset optimized (-${optimizationData.savingsPercent}%) and linked to theme successfully!`,
+      });
+      setShowOptimizationModal(false);
+      setOptimizationData(null);
+      setPendingUploadField(null);
     } catch (err) {
       console.error("[ThemeStudio] Upload failed:", err);
       let errMsg = err.message || "Unknown error";
@@ -1126,6 +1163,20 @@ export const ThemeStudio = () => {
           </div>
         </div>
       )}
+
+      {/* ASSET OPTIMIZATION PREVIEW MODAL */}
+      <AssetOptimizationModal
+        isOpen={showOptimizationModal}
+        onClose={() => {
+          setShowOptimizationModal(false);
+          setOptimizationData(null);
+          setPendingUploadField(null);
+        }}
+        onConfirmUpload={handleConfirmOptimizedUpload}
+        optimizationData={optimizationData}
+        isUploading={!!uploadingField}
+        uploadProgress={uploadProgress}
+      />
     </div>
   );
 };

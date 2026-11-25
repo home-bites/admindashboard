@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useState } from "react";
 import { uploadFile } from "../firebase/storage";
+import { optimizeImage, formatBytes } from "../utils/imageOptimizer";
 
 export const ImageUploader = ({
   value = "",
@@ -66,8 +67,24 @@ export const ImageUploader = ({
     setUploadProgress(10);
 
     try {
-      const storagePath = `uploads/${folder}/${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-      const url = await uploadFile(file, storagePath, (pct) => {
+      let fileToUpload = file;
+      let optInfo = null;
+
+      // Automatically optimize raster images (JPEG, PNG, WebP)
+      if (isImageFile && !file.name?.toLowerCase().endsWith(".gif")) {
+        try {
+          const opt = await optimizeImage(file, folder);
+          if (opt?.optimizedFile) {
+            fileToUpload = opt.optimizedFile;
+            optInfo = `Optimized: ${formatBytes(file.size)} → ${formatBytes(fileToUpload.size)} (-${opt.savingsPercent}%)`;
+          }
+        } catch (optErr) {
+          console.warn("[ImageUploader] Optimization non-fatal fallback:", optErr);
+        }
+      }
+
+      const storagePath = `uploads/${folder}/${Date.now()}_${fileToUpload.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+      const url = await uploadFile(fileToUpload, storagePath, (pct) => {
         setUploadProgress(pct);
       });
 

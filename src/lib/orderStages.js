@@ -197,6 +197,24 @@ export function planTransition(order, toStage) {
       : { allowed: true, status };
   }
 
+  // MANDATORY KITCHEN PAYMENT-STATE GUARD
+  // Non-COD orders with unverified or pending payment must not transition to
+  // Accepted, Preparing, Ready, Out for Delivery, or Delivered.
+  if (typeof order === 'object' && order !== null) {
+    const rawMethod = String(order.paymentMethod || '').toLowerCase().trim();
+    const isCOD = rawMethod === 'cod' || rawMethod === 'cash on delivery' || rawMethod === 'cash';
+    const payStatus = String(order.paymentStatus || '').toLowerCase().trim();
+    const isPaid = payStatus === 'completed' || payStatus === 'paid' || payStatus === 'captured';
+
+    // If an explicit non-COD payment method is specified, payment MUST be confirmed.
+    if (rawMethod && !isCOD && !isPaid) {
+      return {
+        allowed: false,
+        reason: `Payment is unverified (${order.paymentStatus || 'Pending'}). Non-COD orders cannot be accepted or prepared until payment is confirmed.`,
+      };
+    }
+  }
+
   const fromIdx = STAGE_ORDER.indexOf(from);
   const toIdx = STAGE_ORDER.indexOf(toStage);
   if (fromIdx === -1 || toIdx === -1) return { allowed: false, reason: 'Not a forward move.' };

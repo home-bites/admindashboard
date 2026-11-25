@@ -1,4 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { getFunctions, httpsCallable } from "firebase/functions";
+import { collection, query, where, getDocs, orderBy } from "firebase/firestore";
+import { app, db } from "../firebase/firebaseConfig";
 import { useLiveCollection } from "../hooks/useLiveCollection";
 import { useUiStore } from "../store/uiStore";
 import { useAuthStore } from "../store/authStore";
@@ -31,6 +34,11 @@ const STATUS_CONFIG = {
     label: "Cancelled",
     badge: "bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700",
     dot: "bg-slate-400",
+  },
+  switched: {
+    label: "Switched",
+    badge: "bg-purple-50 text-purple-700 border-purple-200/80 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800",
+    dot: "bg-purple-500",
   },
   failed: {
     label: "Failed",
@@ -265,6 +273,28 @@ export const Subscriptions = () => {
     specialInstructions: "",
     reason: "",
   });
+
+  // View mode & Kitchen Demand
+  const [viewMode, setViewMode] = useState("subscriptions"); // "subscriptions" | "kitchenDemand"
+  const [demandDate, setDemandDate] = useState(() => istToday());
+
+  // Admin Switch Plan Modal
+  const [adminSwitchSub, setAdminSwitchSub] = useState(null);
+  const [targetPlanId, setTargetPlanId] = useState("");
+  const [switchReason, setSwitchReason] = useState("");
+  const [isSwitching, setIsSwitching] = useState(false);
+
+  // Admin Cancel Modal
+  const [adminCancelSub, setAdminCancelSub] = useState(null);
+  const [creditWallet, setCreditWallet] = useState(true);
+  const [customRefundAmount, setCustomRefundAmount] = useState("");
+  const [cancelReason, setCancelReason] = useState("");
+  const [isCancelling, setIsCancelling] = useState(false);
+
+  // Audit Logs Modal
+  const [auditSub, setAuditSub] = useState(null);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [isLoadingAudit, setIsLoadingAudit] = useState(false);
 
   const dailyOrderingStatus = useMemo(() => {
     return appSettings.find((s) => s.id === "dailyOrderingStatus") || {};
@@ -502,6 +532,152 @@ export const Subscriptions = () => {
     }
   };
 
+  // Admin Plan Migration
+  const openAdminSwitchModal = (s) => {
+    setAdminSwitchSub(s);
+    setTargetPlanId("");
+    setSwitchReason("");
+  };
+
+  const executeAdminSwitch = async (e) => {
+    e.preventDefault();
+    if (!targetPlanId) {
+      addToast("Please select a target meal plan.", "error");
+      return;
+    }
+    if (!switchReason.trim()) {
+      addToast("Please provide an administrative reason for switching.", "error");
+      return;
+    }
+    setIsSwitching(true);
+    try {
+      const fn = httpsCallable(functions, "adminSwitchSubscription");
+      await fn({
+        subscriptionId: adminSwitchSub.id,
+        newPlanId: targetPlanId,
+        reason: switchReason.trim(),
+      });
+      addToast("Subscription successfully migrated to new plan!", "success");
+      setAdminSwitchSub(null);
+    } catch (err) {
+      addToast(`Plan switch failed: ${err.message}`, "error");
+    } finally {
+      setIsSwitching(false);
+    }
+  };
+
+  // Admin Cancellation
+  const openAdminCancelModal = (s) => {
+    setAdminCancelSub(s);
+    setCreditWallet(true);
+    setCustomRefundAmount(s.price || s.offerPrice || 0);
+    setCancelReason("");
+  };
+
+  const executeAdminCancel = async (e) => {
+    e.preventDefault();
+    if (!cancelReason.trim()) {
+      addToast("Please provide an administrative reason for cancellation.", "error");
+      return;
+    }
+    setIsCancelling(true);
+    try {
+      const fn = httpsCallable(functions, "adminCancelSubscription");
+      await fn({
+        subscriptionId: adminCancelSub.id,
+        reason: cancelReason.trim(),
+        creditWallet: creditWallet,
+        customRefundAmount: Number(customRefundAmount) || 0,
+      });
+      addToast("Subscription cancelled successfully!", "success");
+      setAdminCancelSub(null);
+    } catch (err) {
+      addToast(`Cancellation failed: ${err.message}`, "error");
+    } finally {
+      setIsCancelling(false);
+    }
+  };
+
+  // Audit Logs
+  const openAuditModal = async (s) => {
+    setAuditSub(s);
+    setIsLoadingAudit(true);
+    try {
+      const q = query(
+        collection(db, "subscriptionAuditLogs"),
+        where("subscriptionId", "==", s.id),
+        orderBy("timestamp", "desc")
+      );
+      const snap = await getDocs(q);
+      setAuditLogs(snap.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+    } catch (err) {
+      try {
+        const q2 = query(
+          collection(db, "subscriptionAuditLogs"),
+          where("subscriptionId", "==", s.id)
+        );
+        const snap2 = await getDocs(q2);
+        setAuditLogs(snap2.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+      } catch (e2) {
+        console.error("Audit log error:", e2);
+        setAuditLogs([]);
+      }
+    } finally {
+      setIsLoadingAudit(false);
+    }
+  };
+
+  // Kitchen Demand Aggregation for demandDate
+  const kitchenDemand = useMemo(() => {
+    const targetDate = demandDate;
+    const activeSubs = enriched.filter((s) => {
+      if (s._statusKey !== "active") return false;
+      const start = toDate(s.startDate);
+      const end = toDate(s.endDate);
+      if (!start || !end) return false;
+      const targetTime = new Date(targetDate).getTime();
+      const startTime = new Date(start.toISOString().split("T")[0]).getTime();
+      const endTime = new Date(end.toISOString().split("T")[0]).getTime();
+      if (targetTime < startTime || targetTime > endTime) return false;
+      const skipped = s.skippedDates || [];
+      if (skipped.includes(targetDate)) return false;
+      return true;
+    });
+
+    const breakdown = {
+      breakfast: { total: 0, veg: 0, nonVeg: 0, items: [] },
+      lunch: { total: 0, veg: 0, nonVeg: 0, items: [] },
+      snacks: { total: 0, veg: 0, nonVeg: 0, items: [] },
+      dinner: { total: 0, veg: 0, nonVeg: 0, items: [] },
+      totalMeals: 0,
+      subscribersCount: activeSubs.length,
+    };
+
+    activeSubs.forEach((s) => {
+      const slots = s.coveredSlots || s.slots || ["lunch", "dinner"];
+      const isVeg = String(s.foodType || "").toLowerCase().includes("veg") && !String(s.foodType || "").toLowerCase().includes("non");
+      slots.forEach((slot) => {
+        const slotKey = slot.toLowerCase().trim();
+        if (breakdown[slotKey]) {
+          breakdown[slotKey].total++;
+          if (isVeg) breakdown[slotKey].veg++;
+          else breakdown[slotKey].nonVeg++;
+          breakdown[slotKey].items.push({
+            subscriptionId: s.id,
+            customerName: s._customerName,
+            customerPhone: s.customerPhone,
+            planTitle: s._planTitle,
+            foodType: s.foodType || "Veg",
+            deliveryTiming: s.deliverySlot || s.deliveryTiming || "Standard",
+          });
+          breakdown.totalMeals++;
+        }
+      });
+    });
+
+    return breakdown;
+  }, [enriched, demandDate]);
+
   const deleteSelected = async () => {
     const ids = Array.from(checked);
     if (ids.length === 0) return;
@@ -524,6 +700,139 @@ export const Subscriptions = () => {
 
   return (
     <div className="space-y-6">
+      {/* ── Top Navigation & View Mode ── */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">Subscriptions Governance</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Lifecycle tracking, financial proration, audit history &amp; kitchen demand breakdown.</p>
+        </div>
+        <div className="flex items-center gap-2 p-1.5 bg-slate-100 dark:bg-slate-800 rounded-2xl self-start sm:self-auto">
+          <button
+            onClick={() => setViewMode("subscriptions")}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
+              viewMode === "subscriptions"
+                ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs"
+                : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
+            }`}
+          >
+            <span className="material-symbols-outlined text-[16px]">subscriptions</span>
+            Subscriptions ({enriched.length})
+          </button>
+          <button
+            onClick={() => setViewMode("kitchenDemand")}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
+              viewMode === "kitchenDemand"
+                ? "bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-xs"
+                : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
+            }`}
+          >
+            <span className="material-symbols-outlined text-[16px]">soup_kitchen</span>
+            Kitchen Meal Demand ({kitchenDemand.totalMeals} meals)
+          </button>
+        </div>
+      </div>
+
+      {viewMode === "kitchenDemand" ? (
+        /* ── Kitchen Meal Demand Workspace ── */
+        <div className="space-y-6 animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 shadow-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="material-symbols-outlined text-emerald-600 text-xl">restaurant</span>
+                  <h2 className="text-base font-black text-slate-900 dark:text-white tracking-tight">
+                    Kitchen Daily Preparation Demand
+                  </h2>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Meal preparation demand aggregated across active subscriptions for the selected delivery date.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <label className="text-xs font-bold text-slate-500">Delivery Date:</label>
+                <input
+                  type="date"
+                  value={demandDate}
+                  onChange={(e) => setDemandDate(e.target.value)}
+                  className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-white outline-none focus:border-emerald-500"
+                />
+                <button
+                  onClick={() => setDemandDate(istToday())}
+                  className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-200"
+                >
+                  Today
+                </button>
+              </div>
+            </div>
+
+            {/* Demand Bento Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-5">
+              {[
+                { slot: "breakfast", label: "Morning Breakfast", icon: "🍳", time: "7:00 – 9:30 AM" },
+                { slot: "lunch", label: "Afternoon Lunch", icon: "🥗", time: "12:00 – 2:30 PM" },
+                { slot: "snacks", label: "Evening Snacks", icon: "🍇", time: "4:30 – 6:30 PM" },
+                { slot: "dinner", label: "Night Dinner", icon: "🍗", time: "7:30 – 9:30 PM" },
+              ].map((s) => {
+                const data = kitchenDemand[s.slot] || { total: 0, veg: 0, nonVeg: 0, items: [] };
+                return (
+                  <div key={s.slot} className="p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xl">{s.icon}</span>
+                      <span className="text-2xl font-black text-slate-900 dark:text-white">{data.total}</span>
+                    </div>
+                    <h4 className="text-xs font-black text-slate-800 dark:text-slate-200 mt-2">{s.label}</h4>
+                    <p className="text-[10px] text-slate-400 font-semibold">{s.time}</p>
+
+                    <div className="flex items-center gap-2 mt-3 pt-3 border-t border-slate-200/60 dark:border-slate-700 text-[11px] font-bold">
+                      <span className="text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-md">
+                        🌱 {data.veg} Veg
+                      </span>
+                      <span className="text-amber-600 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-md">
+                        🍗 {data.nonVeg} Non-Veg
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Detailed Kitchen Picking List */}
+            <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800">
+              <h3 className="text-xs font-black uppercase text-slate-400 tracking-wider mb-3">
+                Scheduled Kitchen Recipients ({kitchenDemand.subscribersCount} subscribers)
+              </h3>
+              {kitchenDemand.totalMeals === 0 ? (
+                <div className="py-8 text-center text-slate-400 text-xs">
+                  No active subscription meals scheduled for delivery on {demandDate}.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {enriched
+                    .filter((s) => s._statusKey === "active")
+                    .map((s) => (
+                      <div key={s.id} className="p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between">
+                        <div>
+                          <h5 className="text-xs font-bold text-slate-900 dark:text-white">{s._customerName}</h5>
+                          <p className="text-[11px] text-emerald-600 font-semibold">{s._planTitle}</p>
+                          <p className="text-[10px] text-slate-400 mt-0.5">{s.customerPhone}</p>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                            {(s.coveredSlots || s.slots || []).map(x => x[0].toUpperCase() + x.substring(1)).join("+")}
+                          </span>
+                          <span className="block text-[10px] text-slate-400 mt-1">{s.deliverySlot || "Standard"}</span>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* ── Subscriptions Governance Workspace ── */
+        <>
       {/* ── Meal Slots Dispatch Control Tower ── */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
@@ -635,7 +944,7 @@ export const Subscriptions = () => {
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-4 shadow-xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
         {/* Status Tabs */}
         <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100/80 dark:bg-slate-800/80 rounded-2xl">
-          {["ALL", "ACTIVE", "PAUSED", "PENDING", "CANCELLED"].map((st) => (
+          {["ALL", "ACTIVE", "PAUSED", "PENDING", "SWITCHED", "CANCELLED"].map((st) => (
             <button
               key={st}
               onClick={() => setStatusFilter(st)}
@@ -837,6 +1146,14 @@ export const Subscriptions = () => {
                       <td className="pr-6 pl-4 py-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
                           <button
+                            onClick={() => openAuditModal(s)}
+                            className="p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                            title="View audit logs"
+                          >
+                            <span className="material-symbols-outlined text-[18px]">history</span>
+                          </button>
+
+                          <button
                             onClick={() => openCalendarModal(s)}
                             className="p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
                             title="View meal calendar & history"
@@ -851,6 +1168,26 @@ export const Subscriptions = () => {
                           >
                             <span className="material-symbols-outlined text-[18px]">edit</span>
                           </button>
+
+                          {["active", "paused"].includes(s._statusKey) && (
+                            <button
+                              onClick={() => openAdminSwitchModal(s)}
+                              className="p-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition"
+                              title="Migrate/Switch Plan"
+                            >
+                              <span className="material-symbols-outlined text-[18px]">swap_horiz</span>
+                            </button>
+                          )}
+
+                          {["active", "paused", "pending"].includes(s._statusKey) && (
+                            <button
+                              onClick={() => openAdminCancelModal(s)}
+                              className="p-1.5 rounded-xl border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
+                              title="Cancel & Refund"
+                            >
+                              <span className="material-symbols-outlined text-[18px]">cancel</span>
+                            </button>
+                          )}
 
                           {s._statusKey === "active" && (
                             <button
@@ -986,6 +1323,214 @@ export const Subscriptions = () => {
             </form>
           </div>
         </div>
+      )}
+
+      {/* ── Admin Plan Switch Modal ── */}
+      {adminSwitchSub && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl max-w-lg w-full p-6 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div>
+                <h3 className="text-base font-black text-slate-900 dark:text-white">Admin Plan Migration</h3>
+                <p className="text-xs text-slate-400 mt-0.5">{adminSwitchSub._customerName} • Current: {adminSwitchSub._planTitle}</p>
+              </div>
+              <button
+                onClick={() => setAdminSwitchSub(null)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+              >
+                <span className="material-symbols-outlined text-xl">close</span>
+              </button>
+            </div>
+
+            <form onSubmit={executeAdminSwitch} className="space-y-4 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">Target Plan *</label>
+                <select
+                  required
+                  value={targetPlanId}
+                  onChange={(e) => setTargetPlanId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-semibold outline-none focus:border-emerald-500"
+                >
+                  <option value="">Select Target Plan...</option>
+                  {plans.filter(p => p.id !== adminSwitchSub.planId && p.isActive !== false).map(p => (
+                    <option key={p.id} value={p.id}>
+                      {p.title} (₹{p.discountedPrice > 0 ? p.discountedPrice : p.price} • {p.planType})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
+                  Administrative Reason *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={switchReason}
+                  onChange={(e) => setSwitchReason(e.target.value)}
+                  placeholder="e.g. Customer requested upgrade to monthly keto plan via call"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-semibold outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2.5 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setAdminSwitchSub(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSwitching}
+                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition disabled:opacity-50"
+                >
+                  {isSwitching ? "Migrating Plan..." : "Confirm Migration"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── Admin Cancel & Refund Modal ── */}
+      {adminCancelSub && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl max-w-lg w-full p-6 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div>
+                <h3 className="text-base font-black text-rose-600 dark:text-rose-400">Cancel Subscription &amp; Refund</h3>
+                <p className="text-xs text-slate-400 mt-0.5">{adminCancelSub._customerName} • {adminCancelSub.id.slice(0, 8)}</p>
+              </div>
+              <button
+                onClick={() => setAdminCancelSub(null)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+              >
+                <span className="material-symbols-outlined text-xl">close</span>
+              </button>
+            </div>
+
+            <form onSubmit={executeAdminCancel} className="space-y-4 text-xs">
+              <div className="p-3 bg-rose-50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-800 rounded-xl">
+                <p className="text-slate-700 dark:text-slate-300 font-medium">
+                  Cancelling will terminate future delivery scheduling for this subscription immediately.
+                </p>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">Refund Amount (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={customRefundAmount}
+                  onChange={(e) => setCustomRefundAmount(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-semibold outline-none focus:border-rose-500"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 select-none cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={creditWallet}
+                  onChange={(e) => setCreditWallet(e.target.checked)}
+                  className="rounded text-emerald-600 focus:ring-emerald-500"
+                />
+                <span className="font-bold text-slate-700 dark:text-slate-200">
+                  Credit refund amount immediately to customer's HomeBites Wallet
+                </span>
+              </label>
+
+              <div>
+                <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
+                  Reason for Cancellation *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder="e.g. Customer relocating out of serviceable area"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-semibold outline-none focus:border-rose-500"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2.5 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setAdminCancelSub(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold"
+                >
+                  Keep Subscription
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCancelling}
+                  className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold transition disabled:opacity-50"
+                >
+                  {isCancelling ? "Cancelling..." : "Confirm Cancellation"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── Audit Logs Drawer / Modal ── */}
+      {auditSub && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl max-w-xl w-full p-6 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-emerald-600 text-xl">history</span>
+                <div>
+                  <h3 className="text-base font-black text-slate-900 dark:text-white">Subscription Governance Audit Log</h3>
+                  <p className="text-xs text-slate-400 mt-0.5">{auditSub._customerName} • {auditSub.id.slice(0, 10)}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setAuditSub(null)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+              >
+                <span className="material-symbols-outlined text-xl">close</span>
+              </button>
+            </div>
+
+            <div className="max-h-80 overflow-y-auto space-y-3 pr-1 text-xs">
+              {isLoadingAudit ? (
+                <div className="py-12 text-center text-slate-400">Loading audit history...</div>
+              ) : auditLogs.length === 0 ? (
+                <div className="py-12 text-center text-slate-400">No lifecycle audit records logged yet for this subscription.</div>
+              ) : (
+                auditLogs.map((log) => (
+                  <div key={log.id} className="p-3.5 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-black text-slate-900 dark:text-white uppercase tracking-wider text-[11px] bg-slate-200/70 dark:bg-slate-700 px-2 py-0.5 rounded-md">
+                        {log.action}
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-semibold">
+                        {fmtDate(log.timestamp)}
+                      </span>
+                    </div>
+                    <p className="text-slate-700 dark:text-slate-300 font-medium">
+                      {log.reason || "Action executed"}
+                    </p>
+                    <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-200/50 dark:border-slate-700">
+                      <span>Actor: {log.actorRole} ({log.actorUid ? log.actorUid.slice(0, 6) : "system"})</span>
+                      {log.refundAmountRupees > 0 && (
+                        <span className="text-rose-600 font-bold">Refund: ₹{log.refundAmountRupees}</span>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+        </>
       )}
     </div>
   );

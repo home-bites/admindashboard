@@ -42,6 +42,21 @@ export const Wallet = () => {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedTab, setSelectedTab] = useState("All");
+  const [isReconciling, setIsReconciling] = useState(false);
+
+  const handleTriggerReconciliation = async () => {
+    setIsReconciling(true);
+    try {
+      const functions = getFunctions(app);
+      const reconcileFn = httpsCallable(functions, "reconcilePendingOnlinePaymentsAdmin");
+      const res = await reconcileFn();
+      addToast(res.data?.message || "Reconciliation sweep finished successfully.", "success");
+    } catch (err) {
+      addToast(`Reconciliation trigger failed: ${err.message}`, "error");
+    } finally {
+      setIsReconciling(false);
+    }
+  };
 
   const [showCreditModal, setShowCreditModal] = useState(false);
   const [creditForm, setCreditForm] = useState({ phone: "", amount: "", note: "" });
@@ -231,6 +246,16 @@ export const Wallet = () => {
     }
   };
 
+  const flaggedPayments = useMemo(() => {
+    return orders.filter(
+      (o) =>
+        o.refundRequired === true ||
+        o.paymentStatus === "Mismatched" ||
+        o.paymentStatus === "PaidAfterCancel" ||
+        (o.status === "Payment Pending" && o.paymentMethod !== "COD")
+    );
+  }, [orders]);
+
   const needle = searchQuery.trim().toLowerCase();
   const visibleTxns = useMemo(() => {
     if (isHistoryHidden) return [];
@@ -410,6 +435,7 @@ export const Wallet = () => {
             { id: "Bonuses", label: "Bonuses & Rewards" },
             { id: "Admin", label: "Admin Adjustments" },
             { id: "Refunds", label: "Refunds" },
+            { id: "Governance", label: `Payment Governance${flaggedPayments.length > 0 ? ` (${flaggedPayments.length})` : ""}` },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -448,7 +474,121 @@ export const Wallet = () => {
 
       {/* ── Ledger Table ── */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl shadow-xs overflow-hidden">
-        {loading ? (
+        {selectedTab === "Governance" ? (
+          <div className="p-6 space-y-6">
+            {/* Control Header & Manual Reconciliation Trigger */}
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-white">Active Payment Reliability Engine</h4>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Automated sweeper monitors online orders, meal subscriptions, switch quotes, and wallet top-ups every 5 minutes.
+                </p>
+              </div>
+              <button
+                onClick={handleTriggerReconciliation}
+                disabled={isReconciling}
+                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-2 shadow-xs transition"
+              >
+                {isReconciling ? (
+                  <>
+                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    <span>Running Sweep...</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="material-symbols-outlined text-[18px]">sync</span>
+                    <span>Trigger Reconciliation Sweep</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* Architecture Safeguards Summary */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="p-4 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80">
+                <div className="flex items-center gap-2 text-emerald-600 mb-1">
+                  <span className="material-symbols-outlined text-lg">verified</span>
+                  <span className="text-xs font-bold uppercase tracking-wider">Paise Match</span>
+                </div>
+                <div className="text-sm font-black text-slate-900 dark:text-white">Zero Tolerance Active</div>
+                <p className="text-[11px] text-slate-500 mt-1">Exact integer paise equality enforced across all payment gateways.</p>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80">
+                <div className="flex items-center gap-2 text-indigo-600 mb-1">
+                  <span className="material-symbols-outlined text-lg">shield</span>
+                  <span className="text-xs font-bold uppercase tracking-wider">Claims Lifecycle</span>
+                </div>
+                <div className="text-sm font-black text-slate-900 dark:text-white">Durable Settlement</div>
+                <p className="text-[11px] text-slate-500 mt-1">Pending claims resume automatically and reject replay attacks.</p>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80">
+                <div className="flex items-center gap-2 text-amber-600 mb-1">
+                  <span className="material-symbols-outlined text-lg">rule</span>
+                  <span className="text-xs font-bold uppercase tracking-wider">Security Rules</span>
+                </div>
+                <div className="text-sm font-black text-slate-900 dark:text-white">Server-Authoritative</div>
+                <p className="text-[11px] text-slate-500 mt-1">Direct client writes to payments, quotes, and audit logs rejected.</p>
+              </div>
+            </div>
+
+            {/* Flagged / Quarantined Transactions Table */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Transactions Requiring Review or Quarantine ({flaggedPayments.length})
+                </h4>
+              </div>
+
+              {flaggedPayments.length === 0 ? (
+                <div className="p-8 text-center bg-slate-50/50 dark:bg-slate-800/30 rounded-2xl border border-slate-200/80 dark:border-slate-800">
+                  <span className="material-symbols-outlined text-2xl text-emerald-500 mb-2">check_circle</span>
+                  <p className="text-xs font-bold text-slate-700 dark:text-slate-300">All payment records in healthy alignment</p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">No quarantined underpayments, duplicate captures, or unverified orders.</p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 text-[11px] uppercase tracking-wider font-bold text-slate-400">
+                        <th className="px-4 py-3">Order / Reference</th>
+                        <th className="px-4 py-3">Customer ID</th>
+                        <th className="px-4 py-3">Amount</th>
+                        <th className="px-4 py-3">Payment Status</th>
+                        <th className="px-4 py-3">Review Flag</th>
+                        <th className="px-4 py-3">Payment ID</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                      {flaggedPayments.map((p) => (
+                        <tr key={p.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50">
+                          <td className="px-4 py-3 font-bold text-slate-900 dark:text-white">#{p.id.slice(-8).toUpperCase()}</td>
+                          <td className="px-4 py-3 text-slate-500">{p.customerId || p.userId || "—"}</td>
+                          <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white">₹{p.grandTotal ?? p.totalAmount ?? 0}</td>
+                          <td className="px-4 py-3">
+                            <span className={`inline-flex px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                              p.paymentStatus === "Paid" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                              : p.paymentStatus === "Mismatched" ? "bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300"
+                              : "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                            }`}>
+                              {p.paymentStatus || p.status}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{p.refundReason || (p.refundRequired ? "Refund Required" : "Pending Gateway Sync")}</td>
+                          <td className="px-4 py-3 font-mono text-[11px] text-slate-500">{p.paymentId || p.razorpayOrderId || "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        ) : loading ? (
           <div className="p-16 flex flex-col items-center justify-center gap-3">
             <div className="w-8 h-8 border-3 border-emerald-500 border-t-transparent rounded-full animate-spin" />
             <span className="text-xs font-bold text-slate-400">Loading ledger records...</span>

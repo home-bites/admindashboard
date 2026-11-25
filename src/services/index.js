@@ -2,6 +2,7 @@ import { signInWithEmailAndPassword, signOut as firebaseSignOut, sendPasswordRes
 import { arrayUnion, serverTimestamp, Timestamp, deleteField } from "firebase/firestore";
 import { auth, isFirebaseConfigured } from "../firebase/firebaseConfig";
 import * as repos from "../repositories";
+import { planTransition } from "../lib/orderStages";
 
 /**
  * Turn a failed write into something an operator can act on.
@@ -283,6 +284,15 @@ export const OrderService = {
 
   async updateOrderStatus(orderId, status, actor) {
     try {
+      // PRE-WRITE PAYMENT GUARD: Non-COD orders must have verified payment before advancing
+      const currentOrder = await repos.orderRepository.getById(orderId);
+      if (currentOrder) {
+        const plan = planTransition(currentOrder, status);
+        if (!plan.allowed) {
+          throw new Error(plan.reason || `Transition to ${status} is not allowed.`);
+        }
+      }
+
       const updateData = {
         status,
         statusHistory: arrayUnion({

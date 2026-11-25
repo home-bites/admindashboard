@@ -1079,126 +1079,37 @@ export const Customers = () => {
 
         addToast(res.data?.message || `Successfully credited ₹${amt} to primary wallet!`, "success");
       } else if (walletActionType === "debit") {
-        // Multi-Account Aware Debit: debits across all linked duplicate accounts sequentially
-        const userRefs = linkedRecords.map((r) => doc(db, "users", r.id));
+        const idempotencyKey =
+          typeof crypto !== "undefined" && crypto.randomUUID
+            ? crypto.randomUUID()
+            : `debit_${targetUid}_${amt}_${Date.now()}`;
 
-        await runTransaction(db, async (tx) => {
-          // 1. All reads first (strictly required by Firestore runTransaction)
-          const snaps = await Promise.all(userRefs.map((ref) => tx.get(ref)));
-          const activeAccounts = [];
-          let totalAvailable = 0;
-
-          for (let i = 0; i < snaps.length; i++) {
-            const snap = snaps[i];
-            if (snap.exists()) {
-              const bal = Number(snap.data().walletBalance || 0);
-              totalAvailable += bal;
-              activeAccounts.push({
-                ref: userRefs[i],
-                id: linkedRecords[i].id,
-                balance: bal,
-              });
-            }
-          }
-
-          if (totalAvailable <= 0) {
-            throw new Error("Customer has ₹0.00 wallet balance across all linked accounts. Cannot debit.");
-          }
-
-          const actualDebitTotal = Math.min(amt, totalAvailable);
-          let remainingToDebit = actualDebitTotal;
-
-          // 2. All writes after
-          for (const acc of activeAccounts) {
-            if (remainingToDebit <= 0) break;
-            if (acc.balance <= 0) continue;
-
-            const deductThis = Math.min(acc.balance, remainingToDebit);
-            const finalBal = Math.max(0, acc.balance - deductThis);
-            remainingToDebit -= deductThis;
-
-            tx.update(acc.ref, {
-              walletBalance: finalBal,
-              updatedAt: serverTimestamp(),
-            });
-
-            // Write ledger transaction for this account
-            const txnRef = doc(collection(db, "walletTransactions"));
-            tx.set(txnRef, {
-              userId: acc.id,
-              amount: -deductThis,
-              type: "DEBIT",
-              description: walletNote
-                ? `${walletNote} (Multi-account debit)`
-                : `Admin wallet debit for ${walletTargetCustomer.canonicalName || walletTargetCustomer.displayPhone}`,
-              adminId: user?.uid || "admin",
-              createdAt: serverTimestamp(),
-            });
-          }
+        const adjustFn = httpsCallable(functions, "adminAdjustCustomerWallet");
+        const res = await adjustFn({
+          uid: targetUid,
+          action: "DEBIT",
+          amount: amt,
+          note: walletNote || "Admin debit adjustment",
+          idempotencyKey,
         });
 
-        addToast(
-          linkedRecords.length > 1
-            ? `Successfully debited ₹${amt} across ${linkedRecords.length} linked accounts!`
-            : `Customer wallet balance debited successfully!`,
-          "success"
-        );
+        addToast(res.data?.message || `Customer wallet balance debited successfully!`, "success");
       } else if (walletActionType === "set") {
-        // Set Balance: sets primary account to amt, sets any secondary duplicate accounts to 0
-        const primaryRef = doc(db, "users", targetUid);
-        const secondaryRefs = linkedRecords
-          .filter((r) => r.id !== targetUid)
-          .map((r) => doc(db, "users", r.id));
+        const idempotencyKey =
+          typeof crypto !== "undefined" && crypto.randomUUID
+            ? crypto.randomUUID()
+            : `set_${targetUid}_${amt}_${Date.now()}`;
 
-        await runTransaction(db, async (tx) => {
-          // 1. All reads first
-          const primarySnap = await tx.get(primaryRef);
-          if (!primarySnap.exists()) throw new Error("Primary customer account not found.");
-          const primaryCurBal = Number(primarySnap.data().walletBalance || 0);
-
-          const secSnaps = await Promise.all(secondaryRefs.map((ref) => tx.get(ref)));
-
-          // 2. All writes after
-          tx.update(primaryRef, {
-            walletBalance: amt,
-            updatedAt: serverTimestamp(),
-          });
-
-          const primTxnRef = doc(collection(db, "walletTransactions"));
-          tx.set(primTxnRef, {
-            userId: targetUid,
-            amount: amt - primaryCurBal,
-            type: "ADJUSTMENT",
-            description: walletNote || `Admin set balance to ₹${amt}`,
-            adminId: user?.uid || "admin",
-            createdAt: serverTimestamp(),
-          });
-
-          for (let i = 0; i < secSnaps.length; i++) {
-            const snap = secSnaps[i];
-            if (snap.exists()) {
-              const secCurBal = Number(snap.data().walletBalance || 0);
-              if (secCurBal !== 0) {
-                tx.update(secondaryRefs[i], {
-                  walletBalance: 0,
-                  updatedAt: serverTimestamp(),
-                });
-
-                const secTxnRef = doc(collection(db, "walletTransactions"));
-                tx.set(secTxnRef, {
-                  userId: secondaryRefs[i].id,
-                  amount: -secCurBal,
-                  type: "ADJUSTMENT",
-                  description: `Duplicate account balance reset during balance set to ₹${amt}`,
-                  adminId: user?.uid || "admin",
-                  createdAt: serverTimestamp(),
-                });
-              }
-            }
-          }
+        const adjustFn = httpsCallable(functions, "adminAdjustCustomerWallet");
+        const res = await adjustFn({
+          uid: targetUid,
+          action: "SET",
+          amount: amt,
+          note: walletNote || `Admin set balance to ₹${amt}`,
+          idempotencyKey,
         });
 
-        addToast(`Customer wallet balance set to ₹${amt.toFixed(2)} successfully!`, "success");
+        addToast(res.data?.message || `Customer wallet balance set to ₹${amt.toFixed(2)} successfully!`, "success");
       }
 
       setIsWalletModalOpen(false);
@@ -1254,81 +1165,20 @@ export const Customers = () => {
         return;
       }
 
-      const primaryRef = doc(db, "users", primaryId);
-      const secondaryRefs = secondaryRecs.map((r) => doc(db, "users", r.id));
+      const idempotencyKey =
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `merge_${primaryId}_${Date.now()}`;
 
-      let totalTransferred = 0;
-
-      await runTransaction(db, async (tx) => {
-        // 1. All reads first
-        const primarySnap = await tx.get(primaryRef);
-        if (!primarySnap.exists()) throw new Error("Primary customer account not found.");
-
-        const secSnaps = await Promise.all(secondaryRefs.map((r) => tx.get(r)));
-
-        const curPrimaryBal = Number(primarySnap.data().walletBalance || 0);
-
-        for (let i = 0; i < secSnaps.length; i++) {
-          const snap = secSnaps[i];
-          if (snap.exists()) {
-            const bal = Number(snap.data().walletBalance || 0);
-            if (bal > 0) {
-              totalTransferred += bal;
-            }
-          }
-        }
-
-        // 2. All writes after
-        const newPrimaryBal = curPrimaryBal + totalTransferred;
-        tx.update(primaryRef, {
-          walletBalance: newPrimaryBal,
-          consolidatedUids: customer.linkedUids,
-          updatedAt: serverTimestamp(),
-        });
-
-        // Update secondary accounts
-        for (let i = 0; i < secSnaps.length; i++) {
-          const snap = secSnaps[i];
-          const secId = secondaryRecs[i].id;
-          if (snap.exists()) {
-            const bal = Number(snap.data().walletBalance || 0);
-            tx.update(secondaryRefs[i], {
-              walletBalance: 0,
-              isDuplicateAccount: true,
-              mergedIntoUid: primaryId,
-              mergedAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-
-            if (bal > 0) {
-              const secTxnRef = doc(collection(db, "walletTransactions"));
-              tx.set(secTxnRef, {
-                userId: secId,
-                amount: -bal,
-                type: "CONSOLIDATION_DEBIT",
-                description: `Balance transferred to primary account ${primaryId}`,
-                adminId: user?.uid || "admin",
-                createdAt: serverTimestamp(),
-              });
-            }
-          }
-        }
-
-        if (totalTransferred > 0) {
-          const primTxnRef = doc(collection(db, "walletTransactions"));
-          tx.set(primTxnRef, {
-            userId: primaryId,
-            amount: totalTransferred,
-            type: "CONSOLIDATION_CREDIT",
-            description: `Consolidated balance from ${secondaryRecs.length} duplicate account(s)`,
-            adminId: user?.uid || "admin",
-            createdAt: serverTimestamp(),
-          });
-        }
+      const consolidateFn = httpsCallable(functions, "adminConsolidateCustomerAccounts");
+      const res = await consolidateFn({
+        primaryUid: primaryId,
+        secondaryUids: secondaryRecs.map((r) => r.id),
+        idempotencyKey,
       });
 
       addToast(
-        `Successfully consolidated accounts! Transferred ₹${totalTransferred.toFixed(2)} to Primary Account.`,
+        res.data?.message || `Successfully consolidated accounts!`,
         "success"
       );
     } catch (err) {
