@@ -75,12 +75,12 @@ export const DataTable = ({
   };
 
   return (
-    <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden flex flex-col">
+    <div className="rounded-xl bg-white border border-[#E1E6E0] shadow-subtle overflow-hidden flex flex-col">
       {/* Top Filter & Search Bar */}
-      <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-slate-50/50 dark:bg-slate-900/50">
+      <div className="p-3.5 border-b border-[#E1E6E0] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-[#FAF8F5]">
         <div className="flex items-center gap-2 flex-1 max-w-md">
           <div className="relative flex-1">
-            <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-lg">
+            <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-[#929A93] text-[18px]">
               search
             </span>
             <input
@@ -91,14 +91,14 @@ export const DataTable = ({
                 setCurrentPage(1);
               }}
               placeholder={searchPlaceholder}
-              className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700/80 rounded-xl pl-9 pr-4 py-2 text-xs font-medium text-slate-800 dark:text-slate-100 placeholder:text-slate-400 outline-none focus:border-emerald-500 transition-all shadow-2xs"
+              className="w-full bg-white border border-[#E1E6E0] rounded-lg pl-9 pr-7 py-1.5 text-xs font-medium text-[#202820] placeholder:text-[#929A93] outline-none focus:border-[#245B43] focus:ring-1 focus:ring-[#245B43]/20 transition-all shadow-2xs"
             />
             {searchQuery && (
               <button
                 onClick={() => setSearchQuery("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#929A93] hover:text-[#202820]"
               >
-                <span className="material-symbols-outlined text-sm">cancel</span>
+                <span className="material-symbols-outlined text-[15px]">cancel</span>
               </button>
             )}
           </div>
@@ -113,20 +113,20 @@ export const DataTable = ({
       </div>
 
       {/* Table Container */}
-      <div className="overflow-x-auto min-h-[300px]">
+      <div className="overflow-x-auto min-h-[280px]">
         <table className="w-full text-left text-xs border-collapse">
           <thead>
-            <tr className="border-b border-slate-200/80 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 text-slate-500 dark:text-slate-400 uppercase tracking-wider font-bold text-[11px]">
+            <tr className="border-b border-[#E1E6E0] bg-[#F1F3F0] text-[#657067] uppercase tracking-wider font-bold text-[10px]">
               {columns.map((col, idx) => (
                 <th
                   key={idx}
                   onClick={() => col.sortable && handleSort(col.field || col.id)}
-                  className={`py-3 px-4 ${col.sortable ? "cursor-pointer select-none hover:text-slate-800 dark:hover:text-white" : ""} ${col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left"} ${col.className || ""}`}
+                  className={`py-2.5 px-4 ${col.sortable ? "cursor-pointer select-none hover:text-[#202820]" : ""} ${col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left"} ${col.className || ""}`}
                 >
                   <div className={`flex items-center gap-1 ${col.align === "right" ? "justify-end" : col.align === "center" ? "justify-center" : "justify-start"}`}>
                     <span>{col.header}</span>
                     {col.sortable && (
-                      <span className="material-symbols-outlined text-xs">
+                      <span className="material-symbols-outlined text-[13px]">
                         {sortField === (col.field || col.id)
                           ? sortAsc
                             ? "arrow_upward"
@@ -139,24 +139,24 @@ export const DataTable = ({
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium text-slate-700 dark:text-slate-200">
+          <tbody className="divide-y divide-[#F1F3F0] font-medium text-[#202820]">
             {loading ? (
               <tr>
                 <td colSpan={columns.length} className="py-16 text-center">
                   <div className="flex flex-col items-center justify-center gap-2">
-                    <div className="h-8 w-8 animate-spin rounded-full border-3 border-emerald-500 border-t-transparent" />
-                    <span className="text-xs text-slate-400">Loading data...</span>
+                    <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#245B43] border-t-transparent" />
+                    <span className="text-xs text-[#657067]">Loading records...</span>
                   </div>
                 </td>
               </tr>
             ) : paginatedData.length === 0 ? (
               <tr>
                 <td colSpan={columns.length} className="py-16 text-center">
-                  <div className="flex flex-col items-center justify-center gap-2 text-slate-400">
-                    <span className="material-symbols-outlined text-4xl text-slate-300 dark:text-slate-600">
+                  <div className="flex flex-col items-center justify-center gap-2 text-[#929A93]">
+                    <span className="material-symbols-outlined text-3xl text-[#CDD4CB]">
                       {emptyIcon}
                     </span>
-                    <span className="text-xs font-semibold">{emptyMessage}</span>
+                    <span className="text-xs font-semibold text-[#657067]">{emptyMessage}</span>
                   </div>
                 </td>
               </tr>
@@ -164,12 +164,12 @@ export const DataTable = ({
               paginatedData.map((row, rowIdx) => (
                 <tr
                   key={row[keyField] || rowIdx}
-                  className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                  className="hover:bg-[#F7F8F6] transition-colors"
                 >
                   {columns.map((col, colIdx) => (
                     <td
                       key={colIdx}
-                      className={`py-3.5 px-4 ${col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left"} ${col.className || ""}`}
+                      className={`py-3 px-4 ${col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left"} ${col.className || ""}`}
                     >
                       {col.render ? col.render(row, rowIdx) : row[col.field]}
                     </td>
@@ -183,34 +183,34 @@ export const DataTable = ({
 
       {/* Pagination Footer */}
       {!loading && sortedData.length > 0 && (
-        <div className="p-3.5 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/40 dark:bg-slate-900/40 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+        <div className="p-3 border-t border-[#E1E6E0] bg-[#FAF8F5] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#657067]">
           <div>
-            Showing <strong className="text-slate-800 dark:text-white">{(currentPage - 1) * pageSize + 1}</strong> to{" "}
-            <strong className="text-slate-800 dark:text-white">
+            Showing <strong className="text-[#202820]">{(currentPage - 1) * pageSize + 1}</strong> to{" "}
+            <strong className="text-[#202820]">
               {Math.min(currentPage * pageSize, sortedData.length)}
             </strong>{" "}
-            of <strong className="text-slate-800 dark:text-white">{sortedData.length}</strong> records
+            of <strong className="text-[#202820]">{sortedData.length}</strong> records
           </div>
 
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
               disabled={currentPage === 1}
-              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition"
+              className="p-1 rounded-md border border-[#E1E6E0] bg-white hover:bg-[#F1F3F0] text-[#202820] disabled:opacity-40 disabled:cursor-not-allowed transition shadow-2xs"
             >
-              <span className="material-symbols-outlined text-sm">chevron_left</span>
+              <span className="material-symbols-outlined text-[15px]">chevron_left</span>
             </button>
 
-            <span className="px-3 py-1 font-bold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg">
+            <span className="px-2.5 py-0.5 font-bold text-[#202820] bg-white border border-[#E1E6E0] rounded-md shadow-2xs">
               {currentPage} / {totalPages}
             </span>
 
             <button
               onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
               disabled={currentPage === totalPages}
-              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition"
+              className="p-1 rounded-md border border-[#E1E6E0] bg-white hover:bg-[#F1F3F0] text-[#202820] disabled:opacity-40 disabled:cursor-not-allowed transition shadow-2xs"
             >
-              <span className="material-symbols-outlined text-sm">chevron_right</span>
+              <span className="material-symbols-outlined text-[15px]">chevron_right</span>
             </button>
           </div>
         </div>

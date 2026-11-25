@@ -9,25 +9,25 @@ export const PageHeader = ({
   badge = null,
 }) => {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-6 border-b border-slate-200/80 dark:border-slate-800">
+    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 mb-6 border-b border-[#E1E6E0]">
       <div>
         {/* Breadcrumbs */}
         {breadcrumbs.length > 0 && (
-          <nav className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 mb-2 font-medium">
-            <Link to="/dashboard" className="hover:text-emerald-600 transition-colors">
+          <nav className="flex items-center gap-1.5 text-xs text-[#657067] mb-1.5 font-medium">
+            <Link to="/dashboard" className="hover:text-[#245B43] transition-colors">
               Home
             </Link>
             {breadcrumbs.map((crumb, idx) => (
               <React.Fragment key={idx}>
-                <span className="material-symbols-outlined text-[14px] text-slate-400">
+                <span className="material-symbols-outlined text-[13px] text-[#929A93]">
                   chevron_right
                 </span>
                 {crumb.to ? (
-                  <Link to={crumb.to} className="hover:text-emerald-600 transition-colors">
+                  <Link to={crumb.to} className="hover:text-[#245B43] transition-colors">
                     {crumb.label}
                   </Link>
                 ) : (
-                  <span className="text-slate-800 dark:text-slate-200 font-semibold">
+                  <span className="text-[#202820] font-semibold">
                     {crumb.label}
                   </span>
                 )}
@@ -38,7 +38,10 @@ export const PageHeader = ({
 
         {/* Title & Badge */}
         <div className="flex items-center gap-3 flex-wrap">
-          <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+          <h1
+            className="text-2xl font-bold text-[#202820] tracking-tight"
+            style={{ fontFamily: "Outfit, sans-serif" }}
+          >
             {title}
           </h1>
           {badge}
@@ -46,7 +49,7 @@ export const PageHeader = ({
 
         {/* Subtitle */}
         {subtitle && (
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-3xl leading-relaxed">
+          <p className="text-xs text-[#657067] mt-1 max-w-3xl leading-relaxed">
             {subtitle}
           </p>
         )}

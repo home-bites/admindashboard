@@ -6,14 +6,12 @@ import { db, isFirebaseConfigured } from "../firebase/firebaseConfig";
 import { doc, onSnapshot, updateDoc, serverTimestamp } from "firebase/firestore";
 import { NAV_GROUPS } from "./SideNavBar";
 
-export const TopNavBar = ({ searchPlaceholder = "Search orders, customers, menu... (Ctrl + K)" }) => {
-  const { sidebarCollapsed, toggleSearch, theme, setTheme, addToast } = useUiStore();
+export const TopNavBar = ({ searchPlaceholder = "Search orders, customers, meal plans... (Ctrl + K)" }) => {
+  const { sidebarCollapsed, toggleSearch, addToast } = useUiStore();
   const { user } = useAuthStore();
   const location = useLocation();
 
-  const isDark = theme === "dark";
-
-  // 1. Live Asia/Kolkata Clock
+  // 1. Live Asia/Kolkata Clock (IST)
   const [istTime, setIstTime] = useState("");
   useEffect(() => {
     const updateTime = () => {
@@ -36,7 +34,7 @@ export const TopNavBar = ({ searchPlaceholder = "Search orders, customers, menu.
     return () => clearInterval(timer);
   }, []);
 
-  // 2. Kitchen Status (Firestore appSettings/general.storeOpen)
+  // 2. Kitchen Operating Status (Firestore appSettings/general.storeOpen)
   const [kitchenOnline, setKitchenOnline] = useState(true);
   const [updatingKitchen, setUpdatingKitchen] = useState(false);
 
@@ -68,7 +66,7 @@ export const TopNavBar = ({ searchPlaceholder = "Search orders, customers, menu.
       setKitchenOnline(nextState);
       setUpdatingKitchen(false);
       addToast?.(
-        nextState ? "Kitchen is now ONLINE (Mock Mode)." : "Kitchen is now OFFLINE (Mock Mode).",
+        nextState ? "Kitchen is now ONLINE (accepting orders)." : "Kitchen is now OFFLINE (paused).",
         nextState ? "success" : "warning"
       );
       return;
@@ -92,7 +90,7 @@ export const TopNavBar = ({ searchPlaceholder = "Search orders, customers, menu.
     }
   };
 
-  // 3. Dynamic Breadcrumbs resolution
+  // 3. Dynamic Breadcrumbs Resolution
   const breadcrumbs = useMemo(() => {
     const currentPath = location.pathname;
     if (currentPath === "/" || currentPath === "/dashboard") {
@@ -109,7 +107,6 @@ export const TopNavBar = ({ searchPlaceholder = "Search orders, customers, menu.
       }
     }
 
-    // Fallback parser from pathname
     const segments = currentPath.split("/").filter(Boolean);
     return segments.map((seg, idx) => {
       const formatted = seg.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -120,26 +117,26 @@ export const TopNavBar = ({ searchPlaceholder = "Search orders, customers, menu.
 
   return (
     <header
-      className={`fixed top-0 right-0 left-0 z-40 flex h-16 items-center justify-between border-b border-slate-200/80 bg-white/95 pl-16 pr-4 backdrop-blur-md transition-[padding,left] duration-200 dark:border-slate-800/80 dark:bg-slate-900/95 sm:pr-6 lg:pl-6 ${
+      className={`fixed top-0 right-0 left-0 z-40 flex h-16 items-center justify-between border-b border-[#E1E6E0] bg-white/95 pl-16 pr-4 backdrop-blur-md transition-[padding,left] duration-200 sm:pr-6 lg:pl-6 ${
         sidebarCollapsed ? "lg:left-[72px]" : "lg:left-[248px]"
       }`}
     >
       {/* Left: Breadcrumbs & Quick Search Trigger */}
       <div className="flex items-center gap-4 flex-1 min-w-0 mr-4">
-        {/* Breadcrumbs for desktop */}
-        <nav aria-label="Breadcrumb" className="hidden xl:flex items-center gap-1.5 text-xs text-slate-500 shrink-0">
-          <Link to="/dashboard" className="hover:text-emerald-600 transition-colors flex items-center gap-1">
-            <span className="material-symbols-outlined text-[15px]">home</span>
+        {/* Breadcrumb Path */}
+        <nav aria-label="Breadcrumb" className="hidden xl:flex items-center gap-1.5 text-xs text-[#657067] shrink-0">
+          <Link to="/dashboard" className="hover:text-[#245B43] transition-colors flex items-center gap-1">
+            <span className="material-symbols-outlined text-[16px] text-[#929A93]">home</span>
           </Link>
           {breadcrumbs.map((crumb, idx) => (
             <React.Fragment key={crumb.to + idx}>
-              <span className="material-symbols-outlined text-[13px] text-slate-400">chevron_right</span>
+              <span className="material-symbols-outlined text-[13px] text-[#929A93]">chevron_right</span>
               {idx === breadcrumbs.length - 1 ? (
-                <span className="font-semibold text-slate-800 dark:text-slate-200 truncate max-w-[140px]">
+                <span className="font-semibold text-[#202820] truncate max-w-[150px]">
                   {crumb.label}
                 </span>
               ) : (
-                <Link to={crumb.to} className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors truncate max-w-[120px]">
+                <Link to={crumb.to} className="hover:text-[#245B43] transition-colors truncate max-w-[130px]">
                   {crumb.label}
                 </Link>
               )}
@@ -152,28 +149,28 @@ export const TopNavBar = ({ searchPlaceholder = "Search orders, customers, menu.
           onClick={toggleSearch}
           className="flex-grow max-w-md relative flex items-center cursor-pointer group"
         >
-          <span className="material-symbols-outlined absolute left-3.5 text-slate-400 group-hover:text-emerald-500 transition-colors" style={{ fontSize: "18px" }}>
+          <span className="material-symbols-outlined absolute left-3.5 text-[#929A93] group-hover:text-[#245B43] transition-colors" style={{ fontSize: "18px" }}>
             search
           </span>
-          <div className="w-full bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/60 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700/80 rounded-xl pl-9 pr-10 py-1.5 text-xs text-slate-500 dark:text-slate-400 font-medium transition-all flex items-center justify-between shadow-xs">
+          <div className="w-full bg-[#F1F3F0] hover:bg-[#E8ECE6] border border-[#E1E6E0] rounded-xl pl-9 pr-10 py-1.5 text-xs text-[#657067] font-medium transition-all flex items-center justify-between shadow-2xs">
             <span className="truncate">{searchPlaceholder}</span>
-            <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 rounded shadow-2xs font-semibold">
+            <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono bg-white text-[#657067] border border-[#E1E6E0] rounded shadow-2xs font-semibold">
               ⌘K
             </kbd>
           </div>
         </div>
       </div>
 
-      {/* Right: Operational Controls, Clock, Kitchen Switch & Profile */}
+      {/* Right: Operational Controls & Admin Profile */}
       <div className="flex items-center gap-2.5 shrink-0">
         {/* Asia/Kolkata Live Clock */}
         <div
           title="Indian Standard Time (Asia/Kolkata)"
-          className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 text-[11px] font-mono font-medium text-slate-600 dark:text-slate-300"
+          className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F1F3F0] border border-[#E1E6E0] text-[11px] font-mono font-medium text-[#202820]"
         >
-          <span className="material-symbols-outlined text-[15px] text-emerald-500">schedule</span>
+          <span className="material-symbols-outlined text-[15px] text-[#245B43]">schedule</span>
           <span>{istTime || "--:--:--"}</span>
-          <span className="text-[9px] text-slate-400 font-sans uppercase font-bold tracking-wider">IST</span>
+          <span className="text-[9px] text-[#929A93] font-sans uppercase font-bold tracking-wider">IST</span>
         </div>
 
         {/* Kitchen Status Toggle */}
@@ -181,15 +178,15 @@ export const TopNavBar = ({ searchPlaceholder = "Search orders, customers, menu.
           onClick={handleToggleKitchen}
           disabled={updatingKitchen}
           title={kitchenOnline ? "Kitchen is Online: Click to pause incoming orders" : "Kitchen is Offline: Click to resume operations"}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold transition-all ${
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold transition-all shadow-2xs ${
             kitchenOnline
-              ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20"
-              : "bg-amber-500/15 border-amber-500/30 text-amber-800 dark:text-amber-300 hover:bg-amber-500/25 animate-pulse"
+              ? "bg-[#EAF3EC] border-[#245B43]/20 text-[#245B43] hover:bg-[#EAF3EC]/80"
+              : "bg-[#FEF3C7] border-[#B45309]/20 text-[#B45309] hover:bg-[#FEF3C7]/80 animate-pulse"
           }`}
         >
           <span
             className={`w-2 h-2 rounded-full ${
-              kitchenOnline ? "bg-emerald-500 animate-ping" : "bg-amber-500"
+              kitchenOnline ? "bg-[#245B43]" : "bg-[#B45309]"
             }`}
           />
           <span className="material-symbols-outlined text-[14px]">
@@ -200,38 +197,27 @@ export const TopNavBar = ({ searchPlaceholder = "Search orders, customers, menu.
           </span>
         </button>
 
-        {/* Dark/Light Theme Toggle */}
-        <button
-          onClick={() => setTheme(isDark ? "light" : "dark")}
-          className="p-1.5 rounded-xl text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all"
-          title={`Switch to ${isDark ? "Light" : "Dark"} Mode`}
-        >
-          <span className="material-symbols-outlined text-[18px]">
-            {isDark ? "light_mode" : "dark_mode"}
-          </span>
-        </button>
-
         {/* Command Search Shortcut Button */}
         <button
           onClick={toggleSearch}
-          className="p-1.5 rounded-xl text-slate-500 hover:text-emerald-600 dark:text-slate-400 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all"
-          title="Open Quick Search"
+          className="p-1.5 rounded-xl text-[#657067] hover:text-[#245B43] hover:bg-[#F1F3F0] transition-all"
+          title="Open Command Palette (Ctrl+K)"
         >
           <span className="material-symbols-outlined text-[18px]">terminal</span>
         </button>
 
-        <div className="h-6 w-px bg-slate-200 dark:bg-slate-800 mx-0.5"></div>
+        <div className="h-6 w-px bg-[#E1E6E0] mx-0.5"></div>
 
         {/* User Profile Info */}
-        <div className="flex items-center gap-2 py-1 px-2 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60">
-          <div className="w-7 h-7 rounded-lg bg-emerald-500 text-white flex items-center justify-center font-bold text-xs shadow-xs">
+        <div className="flex items-center gap-2 py-1 px-2 rounded-xl bg-[#F1F3F0] border border-[#E1E6E0]">
+          <div className="w-7 h-7 rounded-lg bg-[#245B43] text-white flex items-center justify-center font-bold text-xs shadow-2xs">
             {user?.displayName ? user.displayName.charAt(0) : "A"}
           </div>
           <div className="hidden lg:flex flex-col items-start text-left">
-            <span className="text-xs font-bold text-slate-800 dark:text-slate-100 leading-tight">
+            <span className="text-xs font-bold text-[#202820] leading-tight">
               {user?.displayName || "Admin User"}
             </span>
-            <span className="text-[9px] text-emerald-600 dark:text-emerald-400 font-bold tracking-wide uppercase">
+            <span className="text-[9px] text-[#245B43] font-bold tracking-wide uppercase">
               {user?.role || "Super Admin"}
             </span>
           </div>

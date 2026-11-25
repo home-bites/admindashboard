@@ -250,41 +250,41 @@ export const GlobalSearchModal = () => {
   if (!isSearchOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-20 bg-slate-900/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-      <div className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[80vh]">
+    <div className="fixed inset-0 z-50 flex items-start justify-center pt-20 bg-[#202820]/30 backdrop-blur-2xs p-4 animate-fade-in">
+      <div className="w-full max-w-2xl bg-white rounded-xl shadow-elevated border border-[#E1E6E0] overflow-hidden flex flex-col max-h-[80vh] animate-slide-up">
         
         {/* Search Header */}
-        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center gap-3">
-          <svg className="w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-          </svg>
+        <div className="p-4 border-b border-[#E1E6E0] flex items-center gap-3 bg-[#FAF8F5]">
+          <span className="material-symbols-outlined text-[20px] text-[#245B43]">
+            search
+          </span>
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search orders, diet meals, customers, meal plans, riders... (Press Esc to close)"
-            className="flex-1 bg-transparent text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none text-base font-medium"
+            placeholder="Search orders, customers, meal plans, riders... (Esc to close)"
+            className="flex-1 bg-transparent text-[#202820] placeholder-[#929A93] focus:outline-none text-sm font-medium"
             autoFocus
           />
           {query && (
             <button
               onClick={() => setQuery("")}
-              className="text-xs px-2 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 rounded-md"
+              className="text-xs px-2 py-0.5 bg-[#E1E6E0] hover:bg-[#CDD4CB] text-[#202820] rounded-md font-medium"
             >
               Clear
             </button>
           )}
-          <span className="text-xs font-mono text-slate-400 px-2 py-1 bg-slate-100 dark:bg-slate-800 rounded border border-slate-200 dark:border-slate-700">
+          <span className="text-[11px] font-mono text-[#657067] px-2 py-0.5 bg-white rounded border border-[#E1E6E0] shadow-2xs font-semibold">
             ESC
           </span>
         </div>
 
         {/* Results Container */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-2">
+        <div className="flex-1 overflow-y-auto p-4 space-y-1.5 bg-white">
           {loading ? (
-            <div className="flex items-center justify-center py-10 text-slate-400 gap-2">
-              <div className="w-5 h-5 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin"></div>
-              <span>Searching Command Center...</span>
+            <div className="flex items-center justify-center py-10 text-[#657067] gap-2.5">
+              <div className="w-4 h-4 border-2 border-[#245B43] border-t-transparent rounded-full animate-spin"></div>
+              <span className="text-xs font-medium">Searching HomBites Command Center...</span>
             </div>
           ) : results.length > 0 ? (
             results.map((res, i) => (
@@ -294,68 +294,61 @@ export const GlobalSearchModal = () => {
                   setSearchOpen(false);
                   navigate(res.link);
                 }}
-                className="group flex items-center justify-between p-3 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer border border-transparent hover:border-slate-200 dark:hover:border-slate-700/60 transition-all duration-150"
+                className="group flex items-center justify-between p-3 rounded-lg hover:bg-[#F1F3F0] cursor-pointer border border-transparent hover:border-[#E1E6E0] transition-all duration-150"
               >
                 <div className="flex items-center gap-3">
-                  <span className={`text-xs font-bold px-2.5 py-1 rounded-lg border ${res.badge}`}>
+                  <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md border ${res.badge}`}>
                     {res.type}
                   </span>
                   <div>
-                    <h4 className="text-sm font-semibold text-slate-800 dark:text-slate-100 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                    <h4 className="text-xs font-semibold text-[#202820] group-hover:text-[#245B43] transition-colors">
                       {res.title}
                     </h4>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">{res.subtitle}</p>
+                    <p className="text-[11px] text-[#657067]">{res.subtitle}</p>
                   </div>
                 </div>
-                <svg className="w-4 h-4 text-slate-400 group-hover:translate-x-1 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
-                </svg>
+                <span className="material-symbols-outlined text-[16px] text-[#929A93] group-hover:translate-x-0.5 group-hover:text-[#245B43] transition-all">
+                  chevron_right
+                </span>
               </div>
             ))
           ) : searchError ? (
-            // Distinct from "nothing matched" — the operator must not go on
-            // believing a record does not exist when the query simply broke.
             <div className="py-10 text-center">
-              <span className="material-symbols-outlined text-[24px] text-rose-500">error</span>
-              <p className="mt-1 text-sm font-semibold text-rose-600 dark:text-rose-400">Search failed</p>
-              <p className="mx-auto mt-1 max-w-sm text-xs text-slate-500">{searchError}</p>
+              <span className="material-symbols-outlined text-[24px] text-[#C62828]">error</span>
+              <p className="mt-1 text-xs font-semibold text-[#C62828]">Search failed</p>
+              <p className="mx-auto mt-1 max-w-sm text-[11px] text-[#657067]">{searchError}</p>
               <button
                 onClick={() => setRetryNonce((n) => n + 1)}
-                className="mt-3 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700"
+                className="mt-3 rounded-md bg-[#245B43] px-3 py-1 text-xs font-semibold text-white hover:bg-[#1B4734] transition-colors"
               >
                 Retry
               </button>
             </div>
           ) : query.trim() ? (
             <div className="py-10 text-center">
-              <p className="text-sm text-slate-400">No matching records found for &ldquo;{query}&rdquo;</p>
-              {/* What is searchable is a real constraint of the datastore, not
-                  a detail to hide — an operator who knows a name is not
-                  indexed will paste the phone number instead of concluding
-                  the customer is missing. */}
-              <p className="mx-auto mt-2 max-w-md text-[11px] leading-relaxed text-slate-400">
-                Orders match on ID (any order) or on customer and status within the {ACTIVE_ORDER_WINDOW} most
-                recent. Customers match on full email or phone number, not name. Menu, diet foods,
-                meal plans and riders match on any part of the name.
+              <p className="text-xs font-medium text-[#657067]">No matching records found for &ldquo;{query}&rdquo;</p>
+              <p className="mx-auto mt-2 max-w-md text-[11px] leading-relaxed text-[#929A93]">
+                Orders match on ID or customer. Customers match on phone or email. Menu, meal plans and riders match on name.
               </p>
             </div>
           ) : (
-            <div className="py-8 text-center text-slate-400 text-sm">
-              <p className="font-medium text-slate-500 dark:text-slate-400 mb-2">Quick Navigation Shortcuts</p>
+            <div className="py-6 text-center text-sm">
+              <p className="font-semibold text-xs text-[#202820] mb-2.5">Quick Navigation Shortcuts</p>
               <div className="flex flex-wrap justify-center gap-2 max-w-md mx-auto">
-                <button onClick={() => { setSearchOpen(false); navigate("/diet-foods"); }} className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold rounded-lg text-slate-600 dark:text-slate-300">🥗 Diet Foods</button>
-                <button onClick={() => { setSearchOpen(false); navigate("/meal-plans"); }} className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold rounded-lg text-slate-600 dark:text-slate-300">📅 Meal Plans</button>
-                <button onClick={() => { setSearchOpen(false); navigate("/subscriptions"); }} className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold rounded-lg text-slate-600 dark:text-slate-300">🔄 Subscriptions</button>
-                <button onClick={() => { setSearchOpen(false); navigate("/live-command"); }} className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold rounded-lg text-slate-600 dark:text-slate-300">📡 Live Radar</button>
+                <button onClick={() => { setSearchOpen(false); navigate("/orders"); }} className="px-2.5 py-1 bg-[#F1F3F0] hover:bg-[#E8ECE6] border border-[#E1E6E0] text-xs font-medium rounded-md text-[#202820] transition-colors">📦 Live Orders</button>
+                <button onClick={() => { setSearchOpen(false); navigate("/subscriptions"); }} className="px-2.5 py-1 bg-[#F1F3F0] hover:bg-[#E8ECE6] border border-[#E1E6E0] text-xs font-medium rounded-md text-[#202820] transition-colors">🔄 Subscriptions</button>
+                <button onClick={() => { setSearchOpen(false); navigate("/meal-plans"); }} className="px-2.5 py-1 bg-[#F1F3F0] hover:bg-[#E8ECE6] border border-[#E1E6E0] text-xs font-medium rounded-md text-[#202820] transition-colors">📅 Meal Plans</button>
+                <button onClick={() => { setSearchOpen(false); navigate("/live-command"); }} className="px-2.5 py-1 bg-[#F1F3F0] hover:bg-[#E8ECE6] border border-[#E1E6E0] text-xs font-medium rounded-md text-[#202820] transition-colors">📡 Live Radar</button>
+                <button onClick={() => { setSearchOpen(false); navigate("/theme-studio"); }} className="px-2.5 py-1 bg-[#F1F3F0] hover:bg-[#E8ECE6] border border-[#E1E6E0] text-xs font-medium rounded-md text-[#202820] transition-colors">🎨 Creative Studio</button>
               </div>
             </div>
           )}
         </div>
 
         {/* Footer */}
-        <div className="p-3 bg-slate-50 dark:bg-slate-900/80 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-400 flex justify-between items-center px-4">
-          <span>HomeBites Ecosystem Command Palette</span>
-          <span>Press <kbd className="px-1.5 py-0.5 bg-white dark:bg-slate-800 border rounded shadow-sm text-slate-600 dark:text-slate-300">Ctrl + K</kbd> anytime</span>
+        <div className="p-2.5 bg-[#FAF8F5] border-t border-[#E1E6E0] text-[11px] text-[#657067] flex justify-between items-center px-4 font-medium">
+          <span>HomBites Enterprise Command Center</span>
+          <span className="flex items-center gap-1">Press <kbd className="px-1.5 py-0.5 bg-white border border-[#E1E6E0] rounded shadow-2xs font-mono font-semibold text-[#202820]">Ctrl + K</kbd> anytime</span>
         </div>
 
       </div>

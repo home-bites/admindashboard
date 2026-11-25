@@ -16,15 +16,13 @@ export const useUiStore = create(
       toggleSearch: () => set((state) => ({ isSearchOpen: !state.isSearchOpen })),
       setSearchOpen: (open) => set({ isSearchOpen: open }),
       
-      setTheme: (theme) => {
-        if (theme === "dark") {
-          document.documentElement.classList.add("dark");
-          document.documentElement.classList.remove("light");
-        } else {
-          document.documentElement.classList.add("light");
+      // Signature Light Edition: Always light mode
+      setTheme: () => {
+        if (typeof document !== "undefined") {
           document.documentElement.classList.remove("dark");
+          document.documentElement.classList.add("light");
         }
-        set({ theme });
+        set({ theme: "light" });
       },
 
       setLastVisitedPage: (page) => set({ lastVisitedPage: page }),
@@ -58,10 +56,9 @@ export const useUiStore = create(
       clearToasts: () => set({ toasts: [] })
     }),
     {
-      name: "homebites_ui", // LocalStorage key
+      name: "homebites_ui_v2", // LocalStorage key
       partialize: (state) => ({
         sidebarCollapsed: state.sidebarCollapsed,
-        theme: state.theme,
         lastVisitedPage: state.lastVisitedPage
       })
     }
