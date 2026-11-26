@@ -1,5 +1,4 @@
 import React from "react";
-import { inr } from "./subscriptionHelpers";
 
 export const SubscriptionKpiOverview = ({
   metrics = {},

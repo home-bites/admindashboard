@@ -240,6 +240,26 @@ export const SubscriptionTableView = ({
                         <span className="material-symbols-outlined text-[16px]">edit</span>
                       </button>
 
+                      {["active", "paused"].includes(statusKey) && (
+                        <button
+                          onClick={() => onOpenSwitch(s)}
+                          className="p-1.5 rounded-xl border border-emerald-200 text-emerald-700 hover:bg-emerald-50 transition"
+                          title="Switch Plan"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">swap_horiz</span>
+                        </button>
+                      )}
+
+                      {["active", "paused", "pending"].includes(statusKey) && (
+                        <button
+                          onClick={() => onOpenCancel(s)}
+                          className="p-1.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 transition"
+                          title="Cancel & Refund"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">cancel</span>
+                        </button>
+                      )}
+
                       {statusKey === "active" && (
                         <button
                           disabled={isActingId === s.id}

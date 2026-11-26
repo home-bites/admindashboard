@@ -1,12 +1,10 @@
 import React, { useState, useMemo } from "react";
 import {
   SLOT_CONFIG,
-  SLOT_BY_ID,
   MEAL_STATUS_CONFIG,
 } from "./subscriptionConstants";
 import {
   istToday,
-  getSubscriptionSlots,
   formatAllergies,
   resolveTodayMeals,
 } from "./subscriptionHelpers";
@@ -29,7 +27,6 @@ export const DailyMealOperationsView = ({
       .filter((s) => s.status?.toLowerCase() === "active" && !s.isDeleted)
       .forEach((sub) => {
         const cust = customerById[sub.userId || sub.customerId];
-        const slots = getSubscriptionSlots(sub);
         const allergies = formatAllergies(cust, sub);
         const resolved = resolveTodayMeals(sub, todaySelections, demandDate);
 

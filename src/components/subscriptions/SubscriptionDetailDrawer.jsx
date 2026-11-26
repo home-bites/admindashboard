@@ -103,6 +103,9 @@ export const SubscriptionDetailDrawer = ({
                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${statusCfg.badge}`}>
                   {statusCfg.label}
                 </span>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${isPaid ? "bg-emerald-50 text-emerald-800 border-emerald-200" : "bg-rose-50 text-rose-700 border-rose-200"}`}>
+                  {isPaid ? "Paid" : "Unpaid"}
+                </span>
                 <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${custType.badge}`}>
                   {custType.label}
                 </span>
@@ -736,6 +739,14 @@ export const SubscriptionDetailDrawer = ({
                 Switch Plan
               </button>
             )}
+
+            <button
+              onClick={() => { onClose(); onOpenEdit(sub); }}
+              className="px-3.5 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 font-bold transition flex items-center gap-1.5"
+            >
+              <span className="material-symbols-outlined text-base">edit</span>
+              Edit Plan
+            </button>
 
             {statusKey === "active" && (
               <button

@@ -4,7 +4,6 @@
  */
 
 import {
-  SLOT_CONFIG,
   SLOT_BY_ID,
   ALL_SLOTS,
   CUSTOMER_TYPE_CONFIG,

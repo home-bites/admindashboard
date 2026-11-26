@@ -438,6 +438,14 @@ export const SubscriptionCard = ({
             <span className="material-symbols-outlined text-[18px]">history</span>
           </button>
 
+          <button
+            onClick={() => onOpenEdit(sub)}
+            className="p-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 transition"
+            title="Edit Subscription"
+          >
+            <span className="material-symbols-outlined text-[18px]">edit</span>
+          </button>
+
           {["active", "paused"].includes(statusKey) && (
             <button
               onClick={() => onOpenSwitch(sub)}
