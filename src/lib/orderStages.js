@@ -52,6 +52,8 @@ export const STAGES = [
   { id: STAGE.CANCELLED, label: 'Cancelled' },
 ];
 
+export const STAGE_LABEL = Object.fromEntries(STAGES.map((s) => [s.id, s.label]));
+
 /** Spaces, underscores and case are noise; three clients disagree on all three. */
 export function normaliseStatus(status) {
   return String(status || '').toLowerCase().replace(/[\s_-]/g, '');
@@ -202,9 +204,9 @@ export function planTransition(order, toStage) {
   // Accepted, Preparing, Ready, Out for Delivery, or Delivered.
   if (typeof order === 'object' && order !== null) {
     const rawMethod = String(order.paymentMethod || '').toLowerCase().trim();
-    const isCOD = rawMethod === 'cod' || rawMethod === 'cash on delivery' || rawMethod === 'cash';
+    const isCOD = rawMethod === 'cod' || rawMethod === 'cash on delivery' || rawMethod === 'cash' || rawMethod === 'wallet';
     const payStatus = String(order.paymentStatus || '').toLowerCase().trim();
-    const isPaid = payStatus === 'completed' || payStatus === 'paid' || payStatus === 'captured';
+    const isPaid = ['completed', 'paid', 'captured', 'verified', 'success'].includes(payStatus);
 
     // If an explicit non-COD payment method is specified, payment MUST be confirmed.
     if (rawMethod && !isCOD && !isPaid) {

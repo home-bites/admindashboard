@@ -12,8 +12,10 @@ import {
   getCountFromServer,
   where
 } from "firebase/firestore";
+import { STAGE, stageOf, STAGE_LABEL } from "../lib/orderStages";
+import { isSettledOrder } from "../store/orderStore";
 
-const DASHBOARD_ORDER_WINDOW = 50;
+const DASHBOARD_ORDER_WINDOW = 500;
 const DASHBOARD_LOOKUP_CAP = 300;
 
 const getStartOfWeek = (date) => {
@@ -37,6 +39,7 @@ export const Dashboard = () => {
   const [partners, setPartners] = useState([]);
   const [menuItems, setMenuItems] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [subscriptions, setSubscriptions] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Filters State
@@ -50,28 +53,49 @@ export const Dashboard = () => {
   // Robust Date Parser
   const parseDate = (val) => {
     if (!val) return null;
-    if (val instanceof Date) return val;
-    if (typeof val.toDate === "function") return val.toDate();
+    if (val instanceof Date) return isNaN(val.getTime()) ? null : val;
+    if (typeof val.toDate === "function") {
+      try {
+        const d = val.toDate();
+        return isNaN(d.getTime()) ? null : d;
+      } catch {
+        return null;
+      }
+    }
     if (val.seconds !== undefined) return new Date(val.seconds * 1000);
     if (val._seconds !== undefined) return new Date(val._seconds * 1000);
-    if (typeof val === "string" || typeof val === "number") {
+    if (typeof val === "number") {
+      const d = new Date(val);
+      return isNaN(d.getTime()) ? null : d;
+    }
+    if (typeof val === "string") {
       const d = new Date(val);
       return isNaN(d.getTime()) ? null : d;
     }
     return null;
   };
 
+  const getOrderAmount = (o) =>
+    Number(o.total ?? o.totalAmount ?? o.grandTotal ?? o.amount ?? o.subtotal ?? 0);
+  const getOrderDate = (o) =>
+    parseDate(o.createdAt || o.timestamp || o.orderDate || o.date || o.placedAt);
+
   // 1. Listeners setup for all Firestore collections
   useEffect(() => {
     const isMock = import.meta.env.VITE_ENABLE_MOCK_DATA === "true" || !isFirebaseConfigured;
 
     if (isMock) {
+      const nowMs = Date.now();
       setOrders([
-        { id: "HB260001", customerName: "Sarah Jenkins", customerPhone: "+91 98765 43210", itemsText: "2x Protein Power Bowl, 1x Fresh Lime", total: 480, status: "Preparing", createdAt: new Date(Date.now() - 3600000 * 2).toISOString(), paymentMethod: "Wallet", items: [{ name: "Protein Power Bowl", qty: 2 }, { name: "Fresh Lime", qty: 1 }] },
-        { id: "HB260002", customerName: "Michael Chen", customerPhone: "+91 98765 43211", itemsText: "1x Keto Grilled Chicken, 1x Quinoa Salad", total: 360, status: "Ready", createdAt: new Date(Date.now() - 3600000 * 4).toISOString(), paymentMethod: "COD", items: [{ name: "Keto Grilled Chicken", qty: 1 }, { name: "Quinoa Salad", qty: 1 }] },
-        { id: "HB260003", customerName: "Emma Watson", customerPhone: "+91 98765 43212", itemsText: "1x High-Fiber Oatmeal, 2x Boiled Eggs", total: 240, status: "Delivered", createdAt: new Date(Date.now() - 3600000 * 8).toISOString(), paymentMethod: "Razorpay", items: [{ name: "High-Fiber Oatmeal", qty: 1 }] },
-        { id: "HB260004", customerName: "Aarav Sharma", customerPhone: "+91 98765 43213", itemsText: "2x Detox Green Smoothie", total: 280, status: "Delivered", createdAt: new Date(Date.now() - 3600000 * 18).toISOString(), paymentMethod: "Razorpay", items: [{ name: "Detox Green Smoothie", qty: 2 }] },
-        { id: "HB260005", customerName: "Deepa Nair", customerPhone: "+91 98765 43214", itemsText: "1x Paneer Tikka Wrap", total: 210, status: "Pending", createdAt: new Date(Date.now() - 3600000 * 1).toISOString(), paymentMethod: "COD", items: [{ name: "Paneer Tikka Wrap", qty: 1 }] }
+        { id: "HB260001", customerName: "Sarah Jenkins", customerPhone: "+91 98765 43210", itemsText: "2x Protein Power Bowl, 1x Fresh Lime", total: 480, totalAmount: 480, grandTotal: 480, status: "Preparing", createdAt: new Date(nowMs - 3600000 * 1).toISOString(), paymentMethod: "Wallet", paymentStatus: "Paid", items: [{ name: "Protein Power Bowl", qty: 2 }, { name: "Fresh Lime", qty: 1 }] },
+        { id: "HB260002", customerName: "Michael Chen", customerPhone: "+91 98765 43211", itemsText: "1x Keto Grilled Chicken, 1x Quinoa Salad", total: 360, totalAmount: 360, grandTotal: 360, status: "Ready", createdAt: new Date(nowMs - 3600000 * 2).toISOString(), paymentMethod: "COD", paymentStatus: "Pending", items: [{ name: "Keto Grilled Chicken", qty: 1 }, { name: "Quinoa Salad", qty: 1 }] },
+        { id: "HB260003", customerName: "Emma Watson", customerPhone: "+91 98765 43212", itemsText: "1x High-Fiber Oatmeal, 2x Boiled Eggs", total: 240, totalAmount: 240, grandTotal: 240, status: "Delivered", createdAt: new Date(nowMs - 3600000 * 4).toISOString(), paymentMethod: "Razorpay", paymentStatus: "VERIFIED", items: [{ name: "High-Fiber Oatmeal", qty: 1 }] },
+        { id: "HB260004", customerName: "Aarav Sharma", customerPhone: "+91 98765 43213", itemsText: "2x Detox Green Smoothie", total: 280, totalAmount: 280, grandTotal: 280, status: "Delivered", createdAt: new Date(nowMs - 3600000 * 6).toISOString(), paymentMethod: "Razorpay", paymentStatus: "VERIFIED", items: [{ name: "Detox Green Smoothie", qty: 2 }] },
+        { id: "HB260005", customerName: "Deepa Nair", customerPhone: "+91 98765 43214", itemsText: "1x Paneer Tikka Wrap", total: 210, totalAmount: 210, grandTotal: 210, status: "Pending", createdAt: new Date(nowMs - 1800000).toISOString(), paymentMethod: "COD", paymentStatus: "Pending", items: [{ name: "Paneer Tikka Wrap", qty: 1 }] }
+      ]);
+      setSubscriptions([
+        { id: "SUB_MOCK_1", customerName: "Rahul Varma", customerPhone: "+91 98765 11111", title: "Keto Executive Meal Plan", planTitle: "Keto Executive Meal Plan", price: 3499, totalAmount: 3499, status: "Active", paymentStatus: "VERIFIED", coveredSlots: ["lunch", "dinner"], createdAt: new Date(nowMs - 86400000 * 2).toISOString() },
+        { id: "SUB_MOCK_2", customerName: "Ananya Roy", customerPhone: "+91 98765 22222", title: "4-Slot Balanced Wellness Plan", planTitle: "4-Slot Balanced Wellness Plan", price: 4999, totalAmount: 4999, status: "Active", paymentStatus: "VERIFIED", coveredSlots: ["breakfast", "lunch", "snacks", "dinner"], createdAt: new Date(nowMs - 86400000 * 1).toISOString() },
       ]);
       setCustomerCount(142);
       setPartners([
@@ -112,18 +136,24 @@ export const Dashboard = () => {
       snapshot.forEach(docSnap => {
         const data = docSnap.data();
         if (data.isDeleted !== true) {
+          const tot = Number(data.total ?? data.totalAmount ?? data.grandTotal ?? data.amount ?? data.subtotal ?? 0);
           list.push({
             id: docSnap.id,
             ...data,
-            customerName: data.customerName || data.customer || "Walk-in Customer",
-            customerPhone: data.customerPhone || data.phone || "N/A"
+            customerName: data.customerName || data.customer || (data.placedBy === "admin" ? "Walk-in Customer" : "Customer"),
+            customerPhone: data.customerPhone || data.customerMobile || data.phone || data.phoneNumber || (data.deliveryAddress?.phone) || "N/A",
+            total: tot,
+            totalAmount: tot,
+            grandTotal: tot,
+            status: data.status || "Pending",
+            createdAt: data.createdAt || data.timestamp || data.orderDate || data.date || data.placedAt,
           });
         }
       });
       list.sort((a, b) => {
-        const dateA = a.createdAt ? parseDate(a.createdAt) : new Date(0);
-        const dateB = b.createdAt ? parseDate(b.createdAt) : new Date(0);
-        return dateB - dateA;
+        const dateA = getOrderDate(a);
+        const dateB = getOrderDate(b);
+        return (dateB?.getTime() || 0) - (dateA?.getTime() || 0);
       });
       setOrders(list);
       setLoading(false);
@@ -174,12 +204,21 @@ export const Dashboard = () => {
       setCategories(list);
     }, (err) => console.warn("Categories Sync:", err));
 
+    const unsubSubscriptions = onSnapshot(query(collection(db, "subscriptions"), limit(DASHBOARD_LOOKUP_CAP)), (snapshot) => {
+      const list = [];
+      snapshot.forEach(docSnap => {
+        if (docSnap.data().isDeleted !== true) list.push({ id: docSnap.id, ...docSnap.data() });
+      });
+      setSubscriptions(list);
+    }, (err) => console.warn("Subscriptions Sync:", err));
+
     return () => {
       unsubKitchen();
       unsubOrders();
       unsubPartners();
       unsubMenuItems();
       unsubCategories();
+      unsubSubscriptions();
     };
   }, []);
 
@@ -249,10 +288,10 @@ export const Dashboard = () => {
 
   // Dynamic Calculations
   const getFilteredOrders = () => {
-    const now = new Date();
     return orders.filter(o => {
-      const oDate = parseDate(o.createdAt || o.timestamp);
+      const oDate = getOrderDate(o);
       if (!oDate) return false;
+      const now = new Date();
 
       switch (timePeriod) {
         case "Today": {
@@ -266,16 +305,19 @@ export const Dashboard = () => {
           return oDate >= start && oDate <= end;
         }
         case "This Week": {
-          const start = getStartOfWeek(new Date());
-          return oDate >= start && oDate <= now;
+          const start = getStartOfWeek(now);
+          const end = new Date(); end.setHours(23,59,59,999);
+          return oDate >= start && oDate <= end;
         }
         case "This Month": {
           const start = new Date(now.getFullYear(), now.getMonth(), 1);
-          return oDate >= start && oDate <= now;
+          const end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+          return oDate >= start && oDate <= end;
         }
         case "This Year": {
           const start = new Date(now.getFullYear(), 0, 1);
-          return oDate >= start && oDate <= now;
+          const end = new Date(now.getFullYear(), 11, 31, 23, 59, 59, 999);
+          return oDate >= start && oDate <= end;
         }
         case "Custom Date Range": {
           if (!customStart) return true;
@@ -291,26 +333,93 @@ export const Dashboard = () => {
 
   const periodOrders = getFilteredOrders();
 
-  const periodRevenue = periodOrders
-    .filter(o => o.status === "Delivered")
-    .reduce((sum, o) => sum + Number(o.total || o.totalAmount || 0), 0);
+  // Delivered Food Orders
+  const deliveredOrders = periodOrders.filter(o => stageOf(o) === STAGE.COMPLETED);
+  const deliveredRevenue = deliveredOrders.reduce((sum, o) => sum + getOrderAmount(o), 0);
+  const periodDeliveredCount = deliveredOrders.length;
 
-  const periodDeliveredCount = periodOrders.filter(o => o.status === "Delivered").length;
-  const avgOrderValue = periodDeliveredCount > 0 ? Math.round(periodRevenue / periodDeliveredCount) : 0;
+  // In-flight settled/paid food orders (Cooking / Ready / Out for Delivery that are already paid)
+  const inFlightPaidOrders = periodOrders.filter(o => {
+    const st = stageOf(o);
+    if (st === STAGE.COMPLETED || st === STAGE.CANCELLED) return false;
+    const payStatus = String(o.paymentStatus || "").toLowerCase().trim();
+    const payMethod = String(o.paymentMethod || "").toUpperCase().trim();
+    return isSettledOrder(o) || ["paid", "verified"].includes(payStatus) || payMethod === "WALLET";
+  });
+  const inFlightPaidRevenue = inFlightPaidOrders.reduce((sum, o) => sum + getOrderAmount(o), 0);
 
-  // Active status counts
-  const activeOrdersCount = orders.filter(o => [
-    "Pending", "Placed", "Accepted", "Preparing", "Ready", "Out for Delivery"
-  ].includes(o.status)).length;
+  // Total Food Sales in period
+  const totalFoodSales = deliveredRevenue + inFlightPaidRevenue;
 
-  const preparingCount = orders.filter(o => o.status === "Preparing").length;
-  const readyCount = orders.filter(o => o.status === "Ready").length;
-  const pendingCount = orders.filter(o => o.status === "Pending" || o.status === "Placed").length;
-  const outForDeliveryCount = orders.filter(o => o.status === "Out for Delivery").length;
+  // Subscriptions in period
+  const periodSubscriptions = (subscriptions || []).filter(s => {
+    const sDate = parseDate(s.createdAt || s.startDate || s.timestamp);
+    if (!sDate) return false;
+    const now = new Date();
+    switch (timePeriod) {
+      case "Today": {
+        const start = new Date(); start.setHours(0,0,0,0);
+        const end = new Date(); end.setHours(23,59,59,999);
+        return sDate >= start && sDate <= end;
+      }
+      case "Yesterday": {
+        const start = new Date(); start.setDate(start.getDate() - 1); start.setHours(0,0,0,0);
+        const end = new Date(); end.setDate(end.getDate() - 1); end.setHours(23,59,59,999);
+        return sDate >= start && sDate <= end;
+      }
+      case "This Week": {
+        const start = getStartOfWeek(now);
+        const end = new Date(); end.setHours(23,59,59,999);
+        return sDate >= start && sDate <= end;
+      }
+      case "This Month": {
+        const start = new Date(now.getFullYear(), now.getMonth(), 1);
+        const end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+        return sDate >= start && sDate <= end;
+      }
+      case "This Year": {
+        const start = new Date(now.getFullYear(), 0, 1);
+        const end = new Date(now.getFullYear(), 11, 31, 23, 59, 59, 999);
+        return sDate >= start && sDate <= end;
+      }
+      case "Custom Date Range": {
+        if (!customStart) return true;
+        const start = new Date(customStart); start.setHours(0,0,0,0);
+        const end = customEnd ? new Date(customEnd) : new Date(); end.setHours(23,59,59,999);
+        return sDate >= start && sDate <= end;
+      }
+      default:
+        return true;
+    }
+  });
+
+  const periodSubRevenue = periodSubscriptions
+    .filter(s => {
+      const st = String(s.status || "").toLowerCase().trim();
+      return st === "active" || st === "paused" || st === "completed";
+    })
+    .reduce((sum, s) => sum + Number(s.price ?? s.totalAmount ?? s.finalAmount ?? s.offerPrice ?? 0), 0);
+
+  // Total Net Revenue (Food Sales + Subscriptions)
+  const netRevenue = totalFoodSales + periodSubRevenue;
+  const avgOrderValue = periodDeliveredCount > 0
+    ? Math.round(deliveredRevenue / periodDeliveredCount)
+    : (periodOrders.length > 0 ? Math.round(totalFoodSales / periodOrders.length) : 0);
+
+  // Active status counts normalized via stageOf
+  const activeOrdersCount = orders.filter(o => {
+    const st = stageOf(o);
+    return st !== STAGE.COMPLETED && st !== STAGE.CANCELLED;
+  }).length;
+
+  const preparingCount = orders.filter(o => stageOf(o) === STAGE.PREPARING).length;
+  const readyCount = orders.filter(o => stageOf(o) === STAGE.READY).length;
+  const pendingCount = orders.filter(o => stageOf(o) === STAGE.ORDERS).length;
+  const outForDeliveryCount = orders.filter(o => stageOf(o) === STAGE.OUT_FOR_DELIVERY).length;
 
   // Orders needing rider assignment
   const ordersNeedingAssignment = orders.filter(o => 
-    ["Accepted", "Preparing", "Ready"].includes(o.status) && 
+    [STAGE.ORDERS, STAGE.PREPARING, STAGE.READY].includes(stageOf(o)) && 
     (!o.assignedPartnerId || o.assignedPartnerId === "")
   );
 
@@ -336,28 +445,46 @@ export const Dashboard = () => {
   });
   const avgDeliveryTime = deliveryTimeCount > 0 ? Math.round(deliveryTimeSum / deliveryTimeCount) : 24;
 
-  // Meal Demand slots (Breakfast, Lunch, Dinner)
+  // Meal Demand slots (All 4 slots: Breakfast, Lunch, Snacks, Dinner)
   const mealDemand = {
-    breakfast: { name: "Breakfast (7:00 - 10:30)", count: 0, target: 80 },
-    lunch: { name: "Lunch (12:00 - 15:30)", count: 0, target: 140 },
-    dinner: { name: "Dinner (19:00 - 22:30)", count: 0, target: 120 },
+    breakfast: { name: "Breakfast (7:00 - 10:30)", count: 0, target: 80, icon: "breakfast_dining" },
+    lunch: { name: "Lunch (12:00 - 15:30)", count: 0, target: 140, icon: "lunch_dining" },
+    snacks: { name: "Snacks (16:00 - 18:30)", count: 0, target: 60, icon: "coffee" },
+    dinner: { name: "Dinner (19:00 - 22:30)", count: 0, target: 120, icon: "dinner_dining" },
   };
 
+  // Immediate order demand
   periodOrders.forEach(o => {
     const d = parseDate(o.createdAt || o.timestamp);
     if (!d) return;
     const hour = d.getHours();
     if (hour >= 6 && hour < 11) mealDemand.breakfast.count++;
-    else if (hour >= 11 && hour < 17) mealDemand.lunch.count++;
-    else if (hour >= 17 && hour < 23) mealDemand.dinner.count++;
+    else if (hour >= 11 && hour < 16) mealDemand.lunch.count++;
+    else if (hour >= 16 && hour < 19) mealDemand.snacks.count++;
+    else if (hour >= 19 && hour < 24) mealDemand.dinner.count++;
+  });
+
+  // Active subscriptions scheduled meal entitlements contribution
+  (subscriptions || []).forEach(s => {
+    const st = String(s.status || "").toLowerCase().trim();
+    if (st !== "active") return;
+    const slots = Array.isArray(s.coveredSlots) && s.coveredSlots.length > 0
+      ? s.coveredSlots
+      : (Array.isArray(s.slots) ? s.slots : ["lunch", "dinner"]);
+    slots.forEach(slot => {
+      const k = String(slot).toLowerCase().trim();
+      if (mealDemand[k]) mealDemand[k].count++;
+    });
   });
 
   // Top Dishes
   const dishSales = {};
-  periodOrders.forEach(o => {
+  const ordersForDishes = periodOrders.length > 0 ? periodOrders : orders.slice(0, 50);
+  ordersForDishes.forEach(o => {
+    if (stageOf(o) === STAGE.CANCELLED) return;
     if (o.items && Array.isArray(o.items)) {
       o.items.forEach(i => {
-        const name = i.name || "Special Dish";
+        const name = i.name || i.title || "Special Dish";
         const qty = Number(i.quantity ?? i.qty ?? 1);
         dishSales[name] = (dishSales[name] || 0) + qty;
       });
@@ -469,10 +596,12 @@ export const Dashboard = () => {
             Net Revenue
           </span>
           <p className="mt-1 text-xl font-bold text-[#202820] tabular-nums" style={{ fontFamily: "Outfit, sans-serif" }}>
-            ₹{periodRevenue.toLocaleString("en-IN")}
+            ₹{netRevenue.toLocaleString("en-IN")}
           </p>
-          <span className="text-[10px] text-[#929A93] font-medium mt-0.5 block">
-            {periodDeliveredCount} delivered orders
+          <span className="text-[10px] text-[#929A93] font-medium mt-0.5 block truncate" title={`₹${deliveredRevenue.toLocaleString("en-IN")} delivered food • ₹${periodSubRevenue.toLocaleString("en-IN")} subscriptions`}>
+            {periodSubRevenue > 0
+              ? `₹${totalFoodSales.toLocaleString("en-IN")} food • ₹${periodSubRevenue.toLocaleString("en-IN")} subs`
+              : `${periodDeliveredCount} delivered orders`}
           </span>
         </div>
 
@@ -662,7 +791,7 @@ export const Dashboard = () => {
                   <div className="flex items-center justify-between text-xs font-semibold">
                     <span className="text-[#202820] flex items-center gap-1.5">
                       <span className="material-symbols-outlined text-[16px] text-[#245B43]">
-                        {key === "breakfast" ? "breakfast_dining" : key === "lunch" ? "lunch_dining" : "dinner_dining"}
+                        {slot.icon || (key === "breakfast" ? "breakfast_dining" : key === "lunch" ? "lunch_dining" : key === "snacks" ? "coffee" : "dinner_dining")}
                       </span>
                       {slot.name}
                     </span>
@@ -842,25 +971,30 @@ export const Dashboard = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F1F3F0]">
-                  {orders.slice(0, 5).map(o => (
-                    <tr key={o.id} className="hover:bg-[#FAF8F5] transition-colors">
-                      <td className="py-3 px-3 font-bold text-[#245B43]">#{o.id}</td>
-                      <td className="py-3 px-3 font-semibold text-[#202820]">{o.customerName}</td>
-                      <td className="py-3 px-3 text-[#657067] max-w-[200px] truncate" title={o.itemsText}>{o.itemsText}</td>
-                      <td className="py-3 px-3 text-right font-bold text-[#202820] tabular-nums">
-                        ₹{Number(o.total || o.totalAmount || 0).toFixed(2)}
-                      </td>
-                      <td className="py-3 px-3 text-center">
-                        <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                          o.status === "Delivered" ? "bg-[#E8F5E9] text-[#2E7D32]" :
-                          o.status === "Cancelled" ? "bg-[#FFEBEE] text-[#C62828]" :
-                          "bg-[#FEF3C7] text-[#B45309]"
-                        }`}>
-                          {o.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
+                  {orders.slice(0, 8).map(o => {
+                    const st = stageOf(o);
+                    const amt = getOrderAmount(o);
+                    return (
+                      <tr key={o.id} className="hover:bg-[#FAF8F5] transition-colors">
+                        <td className="py-3 px-3 font-bold text-[#245B43]">#{o.id}</td>
+                        <td className="py-3 px-3 font-semibold text-[#202820]">{o.customerName || "Customer"}</td>
+                        <td className="py-3 px-3 text-[#657067] max-w-[200px] truncate" title={o.itemsText}>{o.itemsText || "A-la-carte meal"}</td>
+                        <td className="py-3 px-3 text-right font-bold text-[#202820] tabular-nums">
+                          ₹{amt.toFixed(2)}
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
+                            st === STAGE.COMPLETED ? "bg-[#E8F5E9] text-[#2E7D32]" :
+                            st === STAGE.CANCELLED ? "bg-[#FFEBEE] text-[#C62828]" :
+                            st === STAGE.OUT_FOR_DELIVERY ? "bg-[#E3F2FD] text-[#1565C0]" :
+                            "bg-[#FEF3C7] text-[#B45309]"
+                          }`}>
+                            {o.status || STAGE_LABEL[st] || "Pending"}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
                   {orders.length === 0 && (
                     <tr>
                       <td colSpan="5" className="py-8 text-center text-[#929A93] italic">

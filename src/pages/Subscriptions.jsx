@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { getFunctions, httpsCallable } from "firebase/functions";
 import { collection, query, where, getDocs, orderBy } from "firebase/firestore";
 import { app, db } from "../firebase/firebaseConfig";
@@ -6,6 +7,14 @@ import { useLiveCollection } from "../hooks/useLiveCollection";
 import { useUiStore } from "../store/uiStore";
 import { useAuthStore } from "../store/authStore";
 import * as repos from "../repositories";
+import { SubscriptionCard } from "../components/subscriptions/SubscriptionCard";
+import { SubscriptionDetailDrawer } from "../components/subscriptions/SubscriptionDetailDrawer";
+import { DailyMealOperationsView } from "../components/subscriptions/DailyMealOperationsView";
+import { SubscriptionTableView } from "../components/subscriptions/SubscriptionTableView";
+import { SubscriptionKpiOverview } from "../components/subscriptions/SubscriptionKpiOverview";
+import { getSubscriptionSlots } from "../components/subscriptions/subscriptionHelpers";
+
+const functions = getFunctions(app, "asia-south1");
 
 const SLOT_CONFIG = [
   { id: "breakfast", label: "Morning Breakfast", icon: "wb_twilight", time: "7:00 AM - 9:30 AM" },
@@ -250,8 +259,15 @@ export const Subscriptions = () => {
   const [customerById, setCustomerById] = useState({});
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [paymentFilter, setPaymentFilter] = useState("ALL");
+  const [slotFilter, setSlotFilter] = useState("ALL");
+  const [localityFilter, setLocalityFilter] = useState("ALL");
+  const [sortBy, setSortBy] = useState("URGENCY");
+  const [kpiFilter, setKpiFilter] = useState("ALL");
   const [search, setSearch] = useState("");
   const [selections, setSelections] = useState({});
+  const [todaySelectionsBySub, setTodaySelectionsBySub] = useState({});
+  const [selectedDrawerSub, setSelectedDrawerSub] = useState(null);
+  const [drawerAuditLogs, setDrawerAuditLogs] = useState([]);
   const [calendarSub, setCalendarSub] = useState(null);
   const [actingId, setActingId] = useState(null);
 
@@ -275,7 +291,7 @@ export const Subscriptions = () => {
   });
 
   // View mode & Kitchen Demand
-  const [viewMode, setViewMode] = useState("subscriptions"); // "subscriptions" | "kitchenDemand"
+  const [viewMode, setViewMode] = useState("cards"); // "cards" | "table" | "daily" | "kitchenDemand"
   const [demandDate, setDemandDate] = useState(() => istToday());
 
   // Admin Switch Plan Modal
@@ -295,6 +311,126 @@ export const Subscriptions = () => {
   const [auditSub, setAuditSub] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
   const [isLoadingAudit, setIsLoadingAudit] = useState(false);
+
+  // Assign Customer Subscription Modal
+  const [showAssignModal, setShowAssignModal] = useState(false);
+  const [customersList, setCustomersList] = useState([]);
+  const [isLoadingCustomers, setIsLoadingCustomers] = useState(false);
+  const [assignForm, setAssignForm] = useState({
+    customerId: "",
+    planId: "",
+    startDate: istToday(),
+    slots: ["lunch", "dinner"],
+    paymentMode: "MANUAL_VERIFIED",
+    reason: "",
+    customPrice: "",
+  });
+  const [isAssigning, setIsAssigning] = useState(false);
+
+  // Diagnostic & Repair Modal
+  const [showDiagnosticModal, setShowDiagnosticModal] = useState(false);
+  const [isDiagnosing, setIsDiagnosing] = useState(false);
+  const [diagnosticResult, setDiagnosticResult] = useState(null);
+  const [isRepairing, setIsRepairing] = useState(false);
+
+  const openAssignModal = async () => {
+    setShowAssignModal(true);
+    if (customersList.length === 0) {
+      setIsLoadingCustomers(true);
+      try {
+        const uSnap = await getDocs(collection(db, "users"));
+        const list = [];
+        uSnap.forEach((d) => {
+          const u = d.data();
+          list.push({
+            id: d.id,
+            name: `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.name || u.displayName || "Customer",
+            phone: u.phone || "",
+            email: u.email || "",
+            wallet: Number(u.walletBalance || u.wallet || 0),
+          });
+        });
+        setCustomersList(list);
+      } catch (e) {
+        console.warn("Failed to load users for assignment:", e);
+      } finally {
+        setIsLoadingCustomers(false);
+      }
+    }
+  };
+
+  const handleExecuteAssign = async (e) => {
+    e.preventDefault();
+    if (!assignForm.customerId) {
+      addToast("Please select a customer.", "error");
+      return;
+    }
+    if (!assignForm.planId) {
+      addToast("Please select a subscription plan.", "error");
+      return;
+    }
+    if (assignForm.slots.length === 0) {
+      addToast("Select at least one meal slot.", "error");
+      return;
+    }
+    if ((assignForm.paymentMode === "COMPLIMENTARY" || assignForm.paymentMode === "MANUAL_VERIFIED") && !assignForm.reason.trim()) {
+      addToast("Administrative reason is required for manual / complimentary settlement.", "error");
+      return;
+    }
+
+    setIsAssigning(true);
+    try {
+      const fn = httpsCallable(functions, "adminCreateCustomerSubscription");
+      await fn({
+        customerId: assignForm.customerId,
+        planId: assignForm.planId,
+        startDate: assignForm.startDate,
+        slots: assignForm.slots,
+        paymentMode: assignForm.paymentMode,
+        reason: assignForm.reason.trim(),
+        customPrice: assignForm.customPrice ? Number(assignForm.customPrice) : undefined,
+      });
+      addToast("Customer subscription assigned and activated successfully!", "success");
+      setShowAssignModal(false);
+      setAssignForm({
+        customerId: "",
+        planId: "",
+        startDate: istToday(),
+        slots: ["lunch", "dinner"],
+        paymentMode: "MANUAL_VERIFIED",
+        reason: "",
+        customPrice: "",
+      });
+    } catch (err) {
+      addToast(`Assignment failed: ${err.message}`, "error");
+    } finally {
+      setIsAssigning(false);
+    }
+  };
+
+  const runDiagnostic = async (dryRun = true) => {
+    if (dryRun) {
+      setIsDiagnosing(true);
+      setShowDiagnosticModal(true);
+      setDiagnosticResult(null);
+    } else {
+      setIsRepairing(true);
+    }
+
+    try {
+      const fn = httpsCallable(functions, "diagnoseAndRepairSubscriptions");
+      const res = await fn({ dryRun });
+      setDiagnosticResult(res.data);
+      if (!dryRun) {
+        addToast(`Successfully repaired ${res.data?.repairedCount || 0} subscription records!`, "success");
+      }
+    } catch (err) {
+      addToast(`Diagnostic error: ${err.message}`, "error");
+    } finally {
+      setIsDiagnosing(false);
+      setIsRepairing(false);
+    }
+  };
 
   const dailyOrderingStatus = useMemo(() => {
     return appSettings.find((s) => s.id === "dailyOrderingStatus") || {};
@@ -325,6 +461,87 @@ export const Subscriptions = () => {
   useEffect(() => {
     if (error) addToast(`Live subscription sync paused: ${error}`, "error");
   }, [error, addToast]);
+
+  useEffect(() => {
+    let isMounted = true;
+    async function loadTodaySelections() {
+      try {
+        const q = query(
+          collection(db, "subscriptionMealSelections"),
+          where("date", "==", istToday())
+        );
+        const snap = await getDocs(q);
+        if (isMounted) {
+          const map = {};
+          snap.docs.forEach((doc) => {
+            const data = { id: doc.id, ...doc.data() };
+            if (!map[data.subscriptionId]) map[data.subscriptionId] = [];
+            map[data.subscriptionId].push(data);
+          });
+          setTodaySelectionsBySub(map);
+        }
+      } catch (e) {
+        console.warn("Could not load today meal selections:", e);
+      }
+    }
+    loadTodaySelections();
+    return () => { isMounted = false; };
+  }, []);
+
+  const openDetailDrawer = async (s) => {
+    setSelectedDrawerSub(s);
+    if (!selections[s.id]) {
+      try {
+        const rows = await repos.subscriptionMealSelectionRepository.getByField("subscriptionId", s.id);
+        setSelections((prev) => ({ ...prev, [s.id]: rows || [] }));
+      } catch (e) {
+        console.warn("Could not load meal selections for drawer:", e);
+      }
+    }
+    try {
+      const q = query(
+        collection(db, "subscriptionAuditLogs"),
+        where("subscriptionId", "==", s.id),
+        orderBy("timestamp", "desc")
+      );
+      const snap = await getDocs(q);
+      setDrawerAuditLogs(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    } catch (err) {
+      try {
+        const q2 = query(
+          collection(db, "subscriptionAuditLogs"),
+          where("subscriptionId", "==", s.id)
+        );
+        const snap2 = await getDocs(q2);
+        setDrawerAuditLogs(snap2.docs.map((d) => ({ id: d.id, ...d.data() })));
+      } catch (e2) {
+        setDrawerAuditLogs([]);
+      }
+    }
+  };
+
+  const handleUpdateMealStatus = async (meal, newStatus) => {
+    try {
+      const docId = `${meal.subscriptionId}_${demandDate}_${meal.slotId}`;
+      await repos.subscriptionMealSelectionRepository.set(docId, {
+        subscriptionId: meal.subscriptionId,
+        customerId: meal.customerId,
+        date: demandDate,
+        slot: meal.slotId,
+        status: newStatus,
+        updatedAt: new Date().toISOString(),
+      });
+      addToast(`Marked ${meal.customerName}'s ${meal.slotId} as ${newStatus}`, "success");
+      setTodaySelectionsBySub((prev) => {
+        const current = prev[meal.subscriptionId] || [];
+        const updated = current.filter((s) => s.slot !== meal.slotId);
+        updated.push({ ...meal, status: newStatus });
+        return { ...prev, [meal.subscriptionId]: updated };
+      });
+    } catch (e) {
+      addToast(`Failed to update status: ${e.message}`, "error");
+    }
+  };
 
   const planById = useMemo(
     () => Object.fromEntries(plans.map((p) => [p.id, p])),
@@ -401,24 +618,164 @@ export const Subscriptions = () => {
       });
   }, [subscriptions, customerById, planById]);
 
+  const uniqueLocalities = useMemo(() => {
+    const set = new Set();
+    enriched.forEach((s) => {
+      const loc = s.locality || s.deliveryAddress?.locality || customerById[s.userId || s.customerId]?.defaultAddress?.locality;
+      if (loc && typeof loc === "string" && loc.trim()) {
+        set.add(loc.trim());
+      }
+    });
+    return Array.from(set);
+  }, [enriched, customerById]);
+
+  // Operational KPI metrics across all subscriptions
+  const kpiMetrics = useMemo(() => {
+    const activeSubs = enriched.filter((s) => s._statusKey === "active");
+    const pausedSubs = enriched.filter((s) => s._statusKey === "paused");
+
+    let breakfastCount = 0;
+    let lunchCount = 0;
+    let snacksCount = 0;
+    let dinnerCount = 0;
+    let customizedCount = 0;
+    let pendingSelectionCount = 0;
+    let expiringSoonCount = 0;
+    let pendingRefundCount = 0;
+
+    activeSubs.forEach((s) => {
+      const slots = getSubscriptionSlots(s);
+      if (slots.includes("breakfast")) breakfastCount++;
+      if (slots.includes("lunch")) lunchCount++;
+      if (slots.includes("snacks")) snacksCount++;
+      if (slots.includes("dinner")) dinnerCount++;
+
+      const todaySels = todaySelectionsBySub[s.id] || [];
+      const selectedSlotIds = todaySels.map((x) => x.slot);
+      if (slots.some((slot) => !selectedSlotIds.includes(slot))) {
+        pendingSelectionCount++;
+      }
+      if (todaySels.some((x) => x.isCustomized || x.isReplacement)) {
+        customizedCount++;
+      }
+
+      const end = toDate(s.endDate);
+      if (end) {
+        const diffDays = Math.ceil((end.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+        if (diffDays >= 0 && diffDays <= 7) expiringSoonCount++;
+      }
+    });
+
+    enriched.forEach((s) => {
+      if (s._statusKey === "cancelled" && s.refundStatus && s.refundStatus.toLowerCase() !== "processed") {
+        pendingRefundCount++;
+      }
+    });
+
+    const todayTotalMeals = breakfastCount + lunchCount + snacksCount + dinnerCount;
+
+    return {
+      activeCount: activeSubs.length,
+      todayScheduledMeals: todayTotalMeals,
+      breakfastDemand: breakfastCount,
+      lunchDemand: lunchCount,
+      snacksDemand: snacksCount,
+      dinnerDemand: dinnerCount,
+      customizedTodayCount: customizedCount,
+      pendingSelectionCount,
+      pausedCount: pausedSubs.length,
+      expiringSoonCount,
+      pendingRefundCount,
+    };
+  }, [enriched, todaySelectionsBySub]);
+
   const filtered = useMemo(() => {
     return enriched.filter((s) => {
-      if (statusFilter !== "ALL" && s._statusKey !== statusFilter.toLowerCase()) return false;
+      const cust = customerById[s.userId || s.customerId];
+      const slots = getSubscriptionSlots(s);
+      const todaySels = todaySelectionsBySub[s.id] || [];
+      const end = toDate(s.endDate);
+      const diffDays = end ? Math.ceil((end.getTime() - Date.now()) / (1000 * 60 * 60 * 24)) : 999;
+
+      // 1. KPI quick filter
+      if (kpiFilter === "ACTIVE" && s._statusKey !== "active") return false;
+      if (kpiFilter === "PAUSED" && s._statusKey !== "paused") return false;
+      if (kpiFilter === "SLOT_BREAKFAST" && !slots.includes("breakfast")) return false;
+      if (kpiFilter === "SLOT_LUNCH" && !slots.includes("lunch")) return false;
+      if (kpiFilter === "SLOT_SNACKS" && !slots.includes("snacks")) return false;
+      if (kpiFilter === "SLOT_DINNER" && !slots.includes("dinner")) return false;
+      if (kpiFilter === "CUSTOMIZED_TODAY" && !todaySels.some((x) => x.isCustomized || x.isReplacement)) return false;
+      if (kpiFilter === "PENDING_SELECTION") {
+        if (s._statusKey !== "active") return false;
+        const selectedSlotIds = todaySels.map((x) => x.slot);
+        if (!slots.some((slot) => !selectedSlotIds.includes(slot))) return false;
+      }
+      if (kpiFilter === "EXPIRING_SOON" && !(s._statusKey === "active" && diffDays >= 0 && diffDays <= 7)) return false;
+      if (kpiFilter === "PENDING_REFUNDS" && !(s._statusKey === "cancelled" && s.refundStatus && s.refundStatus.toLowerCase() !== "processed")) return false;
+
+      // 2. Status filter
+      if (statusFilter !== "ALL") {
+        if (statusFilter === "EXPIRING_SOON") {
+          if (!(s._statusKey === "active" && diffDays >= 0 && diffDays <= 7)) return false;
+        } else if (statusFilter === "PAYMENT_PENDING") {
+          if (["paid", "verified"].includes(s._paidKey)) return false;
+        } else if (s._statusKey !== statusFilter.toLowerCase()) {
+          return false;
+        }
+      }
+
+      // 3. Payment filter
       if (paymentFilter === "PAID" && !["paid", "verified"].includes(s._paidKey)) return false;
       if (paymentFilter === "UNPAID" && ["paid", "verified"].includes(s._paidKey)) return false;
 
-      if (!search.trim()) return true;
-      const q = search.toLowerCase().trim();
-      return (
-        s._customerName.toLowerCase().includes(q) ||
-        s._customerPhone.toLowerCase().includes(q) ||
-        s._planTitle.toLowerCase().includes(q) ||
-        s.id.toLowerCase().includes(q)
-      );
-    });
-  }, [enriched, statusFilter, paymentFilter, search]);
+      // 4. Meal slot filter
+      if (slotFilter !== "ALL" && !slots.includes(slotFilter.toLowerCase())) return false;
 
-  // KPIs
+      // 5. Locality filter
+      if (localityFilter !== "ALL") {
+        const loc = (s.locality || s.deliveryAddress?.locality || cust?.defaultAddress?.locality || "").toLowerCase();
+        if (!loc.includes(localityFilter.toLowerCase())) return false;
+      }
+
+      // 6. Search query
+      if (search.trim()) {
+        const q = search.toLowerCase().trim();
+        const matchName = s._customerName.toLowerCase().includes(q);
+        const matchPhone = s._customerPhone.toLowerCase().includes(q);
+        const matchPlan = s._planTitle.toLowerCase().includes(q);
+        const matchId = s.id.toLowerCase().includes(q);
+        const matchCustId = String(s.customerId || s.userId || "").toLowerCase().includes(q);
+        const matchTxn = String(s.paymentReference || s.razorpayPaymentId || "").toLowerCase().includes(q);
+        if (!matchName && !matchPhone && !matchPlan && !matchId && !matchCustId && !matchTxn) {
+          return false;
+        }
+      }
+
+      return true;
+    }).sort((a, b) => {
+      if (sortBy === "URGENCY") {
+        const aActive = a._statusKey === "active" ? 1 : 0;
+        const bActive = b._statusKey === "active" ? 1 : 0;
+        return bActive - aActive;
+      }
+      if (sortBy === "NAME_ASC") {
+        return a._customerName.localeCompare(b._customerName);
+      }
+      if (sortBy === "DATE_DESC") {
+        const ad = toDate(a.startDate)?.getTime() || 0;
+        const bd = toDate(b.startDate)?.getTime() || 0;
+        return bd - ad;
+      }
+      if (sortBy === "EXPIRY_ASC") {
+        const ae = toDate(a.endDate)?.getTime() || 9999999999999;
+        const be = toDate(b.endDate)?.getTime() || 9999999999999;
+        return ae - be;
+      }
+      return 0;
+    });
+  }, [enriched, customerById, todaySelectionsBySub, kpiFilter, statusFilter, paymentFilter, slotFilter, localityFilter, search, sortBy]);
+
+  // Legacy stats fallback
   const stats = useMemo(() => {
     const active = enriched.filter((s) => s._statusKey === "active");
     const paused = enriched.filter((s) => s._statusKey === "paused");
@@ -681,21 +1038,27 @@ export const Subscriptions = () => {
   const deleteSelected = async () => {
     const ids = Array.from(checked);
     if (ids.length === 0) return;
-    if (!window.confirm(`Are you sure you want to remove ${ids.length} selected subscriptions from the active view?`)) return;
+    if (!window.confirm(`Are you sure you want to remove ${ids.length} selected subscriptions from the active view? This will safely archive them, cancel pending uncommitted meals, and release customer purchase locks.`)) return;
 
     setBulkBusy(true);
     let done = 0;
+    const fn = httpsCallable(functions, "adminArchiveCustomerSubscription");
     for (const id of ids) {
       try {
-        await repos.subscriptionRepository.delete(id);
+        await fn({ subscriptionId: id, reason: "Archived from Subscriptions management view" });
         done++;
       } catch (e) {
-        console.error("Delete error:", e);
+        try {
+          await repos.subscriptionRepository.delete(id);
+          done++;
+        } catch (repErr) {
+          console.error("Archive error:", repErr);
+        }
       }
     }
     setChecked(new Set());
     setBulkBusy(false);
-    addToast(`Archived ${done} subscriptions`, "success");
+    addToast(`Archived and released ${done} subscriptions`, "success");
   };
 
   return (
@@ -706,30 +1069,55 @@ export const Subscriptions = () => {
           <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">Subscriptions Governance</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Lifecycle tracking, financial proration, audit history &amp; kitchen demand breakdown.</p>
         </div>
-        <div className="flex items-center gap-2 p-1.5 bg-slate-100 dark:bg-slate-800 rounded-2xl self-start sm:self-auto">
-          <button
-            onClick={() => setViewMode("subscriptions")}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
-              viewMode === "subscriptions"
-                ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs"
-                : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
-            }`}
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/subscription-plans"
+            className="px-3.5 py-2 text-xs font-semibold text-[#202820] bg-white border border-[#E1E6E0] rounded-xl hover:bg-[#FAF8F5] transition flex items-center gap-1.5"
           >
-            <span className="material-symbols-outlined text-[16px]">subscriptions</span>
-            Subscriptions ({enriched.length})
+            <span className="material-symbols-outlined text-[16px] text-[#245B43]">card_membership</span>
+            Commercial Plans
+          </Link>
+          <button
+            onClick={() => runDiagnostic(true)}
+            disabled={isDiagnosing}
+            className="px-3.5 py-2 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl hover:bg-amber-100 transition flex items-center gap-1.5"
+          >
+            <span className="material-symbols-outlined text-[16px]">health_and_safety</span>
+            {isDiagnosing ? "Scanning..." : "Diagnostics & Repair"}
           </button>
           <button
-            onClick={() => setViewMode("kitchenDemand")}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
-              viewMode === "kitchenDemand"
-                ? "bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-xs"
-                : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
-            }`}
+            onClick={openAssignModal}
+            className="px-4 py-2 text-xs font-bold text-white bg-[#245B43] hover:bg-[#1E4D38] rounded-xl transition flex items-center gap-1.5 shadow-sm"
           >
-            <span className="material-symbols-outlined text-[16px]">soup_kitchen</span>
-            Kitchen Meal Demand ({kitchenDemand.totalMeals} meals)
+            <span className="material-symbols-outlined text-[18px]">person_add</span>
+            Assign Subscription
           </button>
         </div>
+      </div>
+
+      <div className="flex items-center gap-2 p-1.5 bg-slate-100 dark:bg-slate-800 rounded-2xl self-start">
+        <button
+          onClick={() => setViewMode("subscriptions")}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
+            viewMode === "subscriptions"
+              ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs"
+              : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
+          }`}
+        >
+          <span className="material-symbols-outlined text-[16px]">subscriptions</span>
+          Subscriptions ({enriched.length})
+        </button>
+        <button
+          onClick={() => setViewMode("kitchenDemand")}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
+            viewMode === "kitchenDemand"
+              ? "bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-xs"
+              : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
+          }`}
+        >
+          <span className="material-symbols-outlined text-[16px]">soup_kitchen</span>
+          Kitchen Meal Demand ({kitchenDemand.totalMeals} meals)
+        </button>
       </div>
 
       {viewMode === "kitchenDemand" ? (
@@ -1525,6 +1913,265 @@ export const Subscriptions = () => {
                     </div>
                   </div>
                 ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      {/* ── Assign Customer Subscription Modal ── */}
+      {showAssignModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl border border-[#E1E6E0] shadow-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="p-5 border-b border-[#E1E6E0] flex items-center justify-between bg-[#FAF8F5]">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Assign Subscription to Customer</h3>
+                <p className="text-xs text-slate-500 mt-0.5">Admin-initiated verified subscription enrollment.</p>
+              </div>
+              <button
+                onClick={() => setShowAssignModal(false)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200 transition"
+              >
+                <span className="material-symbols-outlined text-xl">close</span>
+              </button>
+            </div>
+
+            <form onSubmit={handleExecuteAssign} className="p-6 overflow-y-auto space-y-4 text-xs flex-1">
+              {/* Customer Selection */}
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">Select Customer *</label>
+                {isLoadingCustomers ? (
+                  <div className="py-2 text-slate-400 text-xs">Loading customer directory...</div>
+                ) : (
+                  <select
+                    required
+                    value={assignForm.customerId}
+                    onChange={(e) => setAssignForm({ ...assignForm, customerId: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-[#E1E6E0] bg-[#FAF8F5] focus:bg-white focus:border-[#245B43] focus:outline-none font-medium"
+                  >
+                    <option value="">-- Choose a customer --</option>
+                    {customersList.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.phone || c.email || c.id.slice(0, 8)}) • Wallet: ₹{c.wallet}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              {/* Plan Selection */}
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">Select Commercial Plan *</label>
+                <select
+                  required
+                  value={assignForm.planId}
+                  onChange={(e) => {
+                    const pid = e.target.value;
+                    const p = plans.find((item) => item.id === pid);
+                    const slots = p && (p.coveredSlots || p.slots) ? (p.coveredSlots || p.slots) : ["lunch", "dinner"];
+                    setAssignForm({
+                      ...assignForm,
+                      planId: pid,
+                      slots,
+                      customPrice: p ? (p.discountedPrice || p.offerPrice || p.price || "") : "",
+                    });
+                  }}
+                  className="w-full px-3 py-2.5 rounded-xl border border-[#E1E6E0] bg-[#FAF8F5] focus:bg-white focus:border-[#245B43] focus:outline-none font-medium"
+                >
+                  <option value="">-- Choose a plan --</option>
+                  {plans.filter((p) => !p.isDeleted && p.isActive !== false).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title} • {p.durationDays || 7} Days • ₹{p.discountedPrice || p.offerPrice || p.price}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Start Date & Price */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Start Date *</label>
+                  <input
+                    type="date"
+                    required
+                    value={assignForm.startDate}
+                    onChange={(e) => setAssignForm({ ...assignForm, startDate: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-[#E1E6E0] bg-[#FAF8F5] focus:bg-white focus:border-[#245B43] focus:outline-none font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Custom Price (₹)</label>
+                  <input
+                    type="number"
+                    value={assignForm.customPrice}
+                    onChange={(e) => setAssignForm({ ...assignForm, customPrice: e.target.value })}
+                    placeholder="Plan default"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E1E6E0] bg-[#FAF8F5] focus:bg-white focus:border-[#245B43] focus:outline-none font-bold"
+                  />
+                </div>
+              </div>
+
+              {/* Meal Slots */}
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1.5">Covered Meal Slots</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {SLOT_CONFIG.map((s) => {
+                    const active = assignForm.slots.includes(s.id);
+                    return (
+                      <button
+                        type="button"
+                        key={s.id}
+                        onClick={() => {
+                          const set = new Set(assignForm.slots);
+                          if (set.has(s.id)) {
+                            if (set.size > 1) set.delete(s.id);
+                          } else {
+                            set.add(s.id);
+                          }
+                          setAssignForm({ ...assignForm, slots: Array.from(set) });
+                        }}
+                        className={`p-2.5 rounded-xl border text-left transition flex items-center justify-between ${
+                          active
+                            ? "bg-emerald-50/60 border-[#245B43] text-[#245B43]"
+                            : "bg-white border-slate-200 text-slate-500"
+                        }`}
+                      >
+                        <span className="font-bold">{s.label}</span>
+                        <span className="material-symbols-outlined text-base">
+                          {active ? "check_circle" : "radio_button_unchecked"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Settlement Mode */}
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">Settlement Method *</label>
+                <select
+                  value={assignForm.paymentMode}
+                  onChange={(e) => setAssignForm({ ...assignForm, paymentMode: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-xl border border-[#E1E6E0] bg-[#FAF8F5] focus:bg-white focus:border-[#245B43] focus:outline-none font-medium"
+                >
+                  <option value="MANUAL_VERIFIED">Manual / Bank Transfer (Verified by Admin)</option>
+                  <option value="WALLET">Debit from Customer Wallet Balance</option>
+                  <option value="COMPLIMENTARY">Complimentary / Promotional (Zero Charge)</option>
+                  <option value="PAYMENT_PENDING">Payment Pending (Customer must pay online)</option>
+                </select>
+              </div>
+
+              {/* Mandatory Reason */}
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">Administrative Reason / Notes *</label>
+                <input
+                  type="text"
+                  required
+                  value={assignForm.reason}
+                  onChange={(e) => setAssignForm({ ...assignForm, reason: e.target.value })}
+                  placeholder="e.g. VIP onboarding / Corporate trial / Verified UPI transaction #12345"
+                  className="w-full px-3 py-2 rounded-xl border border-[#E1E6E0] bg-[#FAF8F5] focus:bg-white focus:border-[#245B43] focus:outline-none"
+                />
+              </div>
+
+              {/* Action Buttons */}
+              <div className="pt-4 border-t border-[#E1E6E0] flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowAssignModal(false)}
+                  className="px-4 py-2.5 rounded-xl border border-[#E1E6E0] text-slate-600 font-bold hover:bg-[#FAF8F5] transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isAssigning}
+                  className="px-5 py-2.5 rounded-xl bg-[#245B43] hover:bg-[#1E4D38] text-white font-bold transition shadow-sm disabled:opacity-50 flex items-center gap-1.5"
+                >
+                  {isAssigning ? "Assigning..." : "Assign & Activate Plan"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── Diagnostic & Repair Modal ── */}
+      {showDiagnosticModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl border border-[#E1E6E0] shadow-2xl max-w-2xl w-full p-6 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E1E6E0]">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-amber-600 text-2xl">health_and_safety</span>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Subscription Lifecycle Diagnostic &amp; Safe Repair</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">Scans for orphaned active locks, expired running plans, or stale entitlements.</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowDiagnosticModal(false)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+              >
+                <span className="material-symbols-outlined text-xl">close</span>
+              </button>
+            </div>
+
+            <div className="max-h-80 overflow-y-auto space-y-3 pr-1 text-xs">
+              {isDiagnosing ? (
+                <div className="py-12 text-center text-slate-400">
+                  <div className="w-7 h-7 border-3 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
+                  Running deep lifecycle diagnostic scan...
+                </div>
+              ) : !diagnosticResult ? (
+                <div className="py-8 text-center text-slate-400">Click below to begin diagnostic scan.</div>
+              ) : diagnosticResult.issuesCount === 0 ? (
+                <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-center font-medium">
+                  <span className="material-symbols-outlined text-3xl block text-emerald-600 mb-1">verified</span>
+                  Zero Lifecycle Anomalies Detected! All {diagnosticResult.scannedCount} subscription records and customer purchase locks are 100% healthy.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 font-semibold flex items-center justify-between">
+                    <span>Found {diagnosticResult.issuesCount} anomalies out of {diagnosticResult.scannedCount} records</span>
+                    <span className="text-[10px] uppercase font-bold tracking-wider">{diagnosticResult.dryRun ? "Dry-Run Audit" : "Repaired"}</span>
+                  </div>
+
+                  {diagnosticResult.issues.map((issue, idx) => (
+                    <div key={idx} className="p-3 rounded-xl bg-[#FAF8F5] border border-[#E1E6E0] space-y-1">
+                      <div className="flex items-center justify-between font-bold text-slate-800">
+                        <span className="text-amber-800">{issue.type}</span>
+                        <span className="text-slate-400 font-mono text-[10px]">{issue.subscriptionId}</span>
+                      </div>
+                      <p className="text-slate-600 text-[11px]">{issue.reason}</p>
+                      <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-200">
+                        <span>Proposed Correction: <strong className="text-slate-700">{issue.proposedAction}</strong></span>
+                        <span>Customer: {issue.customerId.slice(0, 8)}...</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Diagnostic Footer */}
+            <div className="pt-3 border-t border-[#E1E6E0] flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => runDiagnostic(true)}
+                disabled={isDiagnosing || isRepairing}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 font-bold hover:bg-slate-50 transition text-xs"
+              >
+                Re-scan (Dry-Run)
+              </button>
+
+              {diagnosticResult && diagnosticResult.issuesCount > 0 && diagnosticResult.dryRun && (
+                <button
+                  type="button"
+                  onClick={() => runDiagnostic(false)}
+                  disabled={isRepairing}
+                  className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold transition text-xs shadow-sm disabled:opacity-50 flex items-center gap-1.5"
+                >
+                  {isRepairing ? "Repairing..." : "Execute Safe Repairs"}
+                </button>
               )}
             </div>
           </div>

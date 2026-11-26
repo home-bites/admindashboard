@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { useUiStore } from "../store/uiStore";
 import { ReportExportService } from "../services";
 import { ExportModal } from "../components/ExportModal";
-import { where } from "firebase/firestore";
+import { where, Timestamp } from "firebase/firestore";
 import * as repos from "../repositories";
 
 /**
@@ -164,20 +164,39 @@ export const Reports = () => {
 
     try {
       const days = RANGES.find((r) => r.id === range)?.days;
-      const constraints = [];
-      if (days) {
-        const since = new Date(Date.now() - days * 86400000).toISOString();
-        // `createdAt` is written as an ISO string by BaseRepository.create, so
-        // a string comparison is a valid range filter and sorts correctly.
-        constraints.push(where(spec.dateField, ">=", since));
-      }
+      const sinceDate = days ? new Date(Date.now() - days * 86400000) : null;
+      let items = [];
+      let hasMore = false;
 
-      const { items, hasMore } = await repos[spec.repo].getPage({
-        limitTo: REPORT_ROW_CAP,
-        orderByField: spec.dateField,
-        direction: "desc",
-        constraints,
-      });
+      try {
+        const constraints = [];
+        if (sinceDate) {
+          constraints.push(where(spec.dateField, ">=", Timestamp.fromDate(sinceDate)));
+        }
+        const res = await repos[spec.repo].getPage({
+          limitTo: REPORT_ROW_CAP,
+          orderByField: spec.dateField,
+          direction: "desc",
+          constraints,
+        });
+        items = res.items;
+        hasMore = res.hasMore;
+      } catch (errQuery) {
+        // Fallback without range constraint in case field type or composite index requires relaxed query
+        console.warn("[Reports] Primary range query failed, falling back to client filter:", errQuery.message);
+        const res = await repos[spec.repo].getPage({
+          limitTo: REPORT_ROW_CAP,
+          direction: "desc",
+        });
+        items = sinceDate
+          ? res.items.filter((o) => {
+              const raw = o[spec.dateField];
+              const d = raw?.toDate ? raw.toDate() : (raw ? new Date(raw) : null);
+              return !d || isNaN(d.getTime()) || d >= sinceDate;
+            })
+          : res.items;
+        hasMore = res.hasMore;
+      }
 
       setReportData({
         title: spec.title,
@@ -187,8 +206,6 @@ export const Reports = () => {
       });
       addToast("Report compiled", "success");
     } catch (e) {
-      // A failed report used to surface only as a toast, leaving the previous
-      // table on screen and no indication the numbers were stale.
       setReportError(
         e?.code === "failed-precondition"
           ? "This report needs a Firestore index that has not been created yet. The exact index is named in the browser console."

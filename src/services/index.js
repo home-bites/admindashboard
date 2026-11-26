@@ -1630,3 +1630,66 @@ export const SeasonalThemeService = {
   },
 };
 
+// 21. Media Asset Governance Service
+export const MediaAssetService = {
+  async getAssets() {
+    try {
+      return await repos.mediaAssetRepository.getAll();
+    } catch (e) {
+      console.warn("[MediaAssetService] getAssets failed:", e.message);
+      return [];
+    }
+  },
+
+  async registerAsset({ url, name, folder = "general", size = 0, mimeType = "image/png", dimensions = null, tags = [], actor }) {
+    if (!url) throw new Error("Asset URL is required");
+    const nowIso = new Date().toISOString();
+    const payload = {
+      url,
+      name: name || "Asset",
+      folder,
+      size,
+      mimeType,
+      dimensions: dimensions || { width: 0, height: 0 },
+      tags: Array.isArray(tags) ? tags : [],
+      status: "ready",
+      uploadedBy: actor?.email || actor?.uid || "admin",
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    const id = await repos.mediaAssetRepository.create(payload);
+    await repos.auditLogRepository.logAction(actor?.uid || "system", "mediaAssets", "ASSET_REGISTER", {
+      assetId: id,
+      name: payload.name,
+      folder: payload.folder,
+      size: payload.size,
+    });
+    return { id, ...payload };
+  },
+
+  async deleteAsset(id, actor) {
+    if (!id) throw new Error("Asset ID required");
+    await repos.mediaAssetRepository.delete(id);
+    await repos.auditLogRepository.logAction(actor?.uid || "system", "mediaAssets", "ASSET_DELETE", {
+      assetId: id,
+    });
+    return true;
+  },
+
+  async updateAsset(id, updates, actor) {
+    if (!id) throw new Error("Asset ID required");
+    const payload = {
+      ...updates,
+      updatedAt: new Date().toISOString(),
+      updatedBy: actor?.email || actor?.uid || "admin",
+    };
+    await repos.mediaAssetRepository.update(id, payload);
+    await repos.auditLogRepository.logAction(actor?.uid || "system", "mediaAssets", "ASSET_UPDATE", {
+      assetId: id,
+      updatedFields: Object.keys(updates),
+    });
+    return true;
+  },
+};
+
+

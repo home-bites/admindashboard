@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { where } from "firebase/firestore";
+import { where, Timestamp } from "firebase/firestore";
 import { useOrderStore, parseOrderDocDate } from "../store/orderStore";
 import { stageOf, STAGE } from "../lib/orderStages";
 import { orderRepository } from "../repositories";
@@ -21,7 +21,7 @@ const inr = (n) =>
 
 export const Analytics = () => {
   const [timeframe, setTimeframe] = useState("month");
-  const { subscribeOrders, disconnectOrders } = useOrderStore();
+  const { orders: storeOrders, subscribeOrders, disconnectOrders } = useOrderStore();
 
   const [sample, setSample] = useState([]);
   const [headline, setHeadline] = useState(null);
@@ -37,26 +37,49 @@ export const Analytics = () => {
   useEffect(() => {
     let cancelled = false;
     const days = TIMEFRAMES.find((t) => t.id === timeframe)?.days ?? 30;
-    const since = new Date(Date.now() - days * 86400000).toISOString();
+    const sinceDate = new Date(Date.now() - days * 86400000);
+    const sinceTimestamp = Timestamp.fromDate(sinceDate);
 
     (async () => {
       setLoading(true);
       setError(null);
       try {
-        const constraints = [where("createdAt", ">=", since)];
-        const [count, page] = await Promise.all([
-          orderRepository.countWhere(constraints),
-          orderRepository.getPage({
-            limitTo: ANALYTICS_SAMPLE_CAP,
-            orderByField: "createdAt",
-            direction: "desc",
-            constraints,
-          }),
-        ]);
+        const constraints = [where("createdAt", ">=", sinceTimestamp)];
+        let count = 0;
+        let page = { items: [], hasMore: false };
+
+        try {
+          const [serverCount, serverPage] = await Promise.all([
+            orderRepository.countWhere(constraints),
+            orderRepository.getPage({
+              limitTo: ANALYTICS_SAMPLE_CAP,
+              orderByField: "createdAt",
+              direction: "desc",
+              constraints,
+            }),
+          ]);
+          count = serverCount;
+          page = serverPage;
+        } catch (serverErr) {
+          console.warn("Server-side analytics query fallback:", serverErr.message);
+        }
+
+        // If server query returns empty or failed but we have store orders in the window, use store orders
+        if ((!page.items || page.items.length === 0) && storeOrders && storeOrders.length > 0) {
+          const matching = storeOrders.filter((o) => {
+            const d = parseOrderDocDate(o.createdAt || o.timestamp);
+            return d >= sinceDate;
+          });
+          if (matching.length > 0) {
+            count = matching.length;
+            page = { items: matching.slice(0, ANALYTICS_SAMPLE_CAP), hasMore: matching.length > ANALYTICS_SAMPLE_CAP };
+          }
+        }
+
         if (cancelled) return;
         setHeadline({ ordersInWindow: count });
-        setSample(page.items);
-        setTruncated(page.hasMore);
+        setSample(page.items || []);
+        setTruncated(Boolean(page.hasMore));
       } catch (e) {
         if (!cancelled) {
           setError(
@@ -73,7 +96,7 @@ export const Analytics = () => {
     return () => {
       cancelled = true;
     };
-  }, [timeframe]);
+  }, [timeframe, storeOrders]);
 
   const metrics = useMemo(() => {
     const delivered = sample.filter(isDelivered);

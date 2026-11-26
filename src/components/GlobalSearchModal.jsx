@@ -336,6 +336,7 @@ export const GlobalSearchModal = () => {
               <p className="font-semibold text-xs text-[#202820] mb-2.5">Quick Navigation Shortcuts</p>
               <div className="flex flex-wrap justify-center gap-2 max-w-md mx-auto">
                 <button onClick={() => { setSearchOpen(false); navigate("/orders"); }} className="px-2.5 py-1 bg-[#F1F3F0] hover:bg-[#E8ECE6] border border-[#E1E6E0] text-xs font-medium rounded-md text-[#202820] transition-colors">📦 Live Orders</button>
+                <button onClick={() => { setSearchOpen(false); navigate("/subscription-plans"); }} className="px-2.5 py-1 bg-[#F1F3F0] hover:bg-[#E8ECE6] border border-[#E1E6E0] text-xs font-medium rounded-md text-[#202820] transition-colors">💳 Subscription Plans</button>
                 <button onClick={() => { setSearchOpen(false); navigate("/subscriptions"); }} className="px-2.5 py-1 bg-[#F1F3F0] hover:bg-[#E8ECE6] border border-[#E1E6E0] text-xs font-medium rounded-md text-[#202820] transition-colors">🔄 Subscriptions</button>
                 <button onClick={() => { setSearchOpen(false); navigate("/meal-plans"); }} className="px-2.5 py-1 bg-[#F1F3F0] hover:bg-[#E8ECE6] border border-[#E1E6E0] text-xs font-medium rounded-md text-[#202820] transition-colors">📅 Meal Plans</button>
                 <button onClick={() => { setSearchOpen(false); navigate("/live-command"); }} className="px-2.5 py-1 bg-[#F1F3F0] hover:bg-[#E8ECE6] border border-[#E1E6E0] text-xs font-medium rounded-md text-[#202820] transition-colors">📡 Live Radar</button>

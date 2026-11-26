@@ -673,8 +673,34 @@ export const Customers = () => {
       })
       .catch((e) => {
         if (cancelled) return;
-        console.error("[Customers] order history load error:", e);
-        setCustomerOrdersError(true);
+        // Fallback without orderBy in case composite index (customerId IN, createdAt DESC) is missing
+        getDocs(
+          query(
+            collection(db, "orders"),
+            where("customerId", "in", targetUids),
+            limit(30)
+          )
+        )
+          .then((snap) => {
+            if (cancelled) return;
+            const rows = snap.docs
+              .map((d) => ({ id: d.id, ...d.data() }))
+              .filter((o) => o.isDeleted !== true);
+            rows.sort((a, b) => {
+              const tA = a.createdAt?.toDate ? a.createdAt.toDate().getTime() : new Date(a.createdAt || 0).getTime();
+              const tB = b.createdAt?.toDate ? b.createdAt.toDate().getTime() : new Date(b.createdAt || 0).getTime();
+              return tB - tA;
+            });
+            setCustomerOrders(rows);
+          })
+          .catch((fallbackErr) => {
+            if (cancelled) return;
+            console.error("[Customers] order history load error:", fallbackErr || e);
+            setCustomerOrdersError(true);
+          })
+          .finally(() => {
+            if (!cancelled) setCustomerOrdersLoading(false);
+          });
       })
       .finally(() => {
         if (!cancelled) setCustomerOrdersLoading(false);

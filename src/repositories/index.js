@@ -169,6 +169,37 @@ export class SubscriptionRepository extends BaseRepository {
   constructor() {
     super("subscriptions");
   }
+
+  async delete(id) {
+    if (!id) throw new Error("Subscription ID is required");
+
+    // In mock mode, update local in-memory store
+    if (this.isMockMode()) {
+      return await this.update(id, {
+        status: "Cancelled",
+        isDeleted: true,
+        isArchived: true,
+      });
+    }
+
+    // Authoritative Backend Cancellation Workflow:
+    // Invoke Cloud Function to trigger full lifecycle side-effects (entitlement cleanup, kitchen queue, locks, profile)
+    try {
+      const { getFunctions, httpsCallable } = await import("firebase/functions");
+      const { app } = await import("../firebase/firebaseConfig");
+      const functionsInstance = getFunctions(app, "asia-south1");
+      const adminArchive = httpsCallable(functionsInstance, "adminArchiveCustomerSubscription");
+      await adminArchive({ subscriptionId: id, reason: "ADMIN_REPOSITORY_DELETE" });
+      return id;
+    } catch (e) {
+      console.warn("[SubscriptionRepository] Cloud Function archive call failed, falling back to secure update:", e);
+      return await this.update(id, {
+        status: "Cancelled",
+        isDeleted: true,
+        isArchived: true,
+      });
+    }
+  }
 }
 
 /**

@@ -1298,7 +1298,7 @@ export const Orders = () => {
   const countTodayOf = (stage) => orders.filter((o) => stageOf(o) === stage && isToday(o)).length;
   const todaysRevenue = orders
     .filter((o) => stageOf(o) === STAGE.COMPLETED && isToday(o))
-    .reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+    .reduce((sum, o) => sum + (Number(o.total ?? o.totalAmount ?? o.grandTotal ?? o.amount ?? o.subtotal) || 0), 0);
 
   const counts = {
     All: orders.length,

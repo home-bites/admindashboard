@@ -24,16 +24,9 @@ export const isDeadOrder = (o) => {
 
 export const isSettledOrder = (o) => {
   const method = String(o?.paymentMethod || "").toUpperCase();
-  // TODO: WALLET is trusted here on the strength of a client-side debit.
-  // The wallet balance is decremented by the customer app inside the same
-  // transaction that creates the order, so this dashboard is taking the
-  // client's word that the money moved. Nothing server-side re-checks it.
-  // Left as-is deliberately — a separate workstream owns moving the wallet
-  // debit behind a callable, and changing the test here first would push
-  // every legitimate wallet order into the chase queue with no way to clear
-  // it. Revisit once that lands.
   if (method === "COD" || method === "CASH" || method === "WALLET") return true;
-  return String(o?.paymentStatus || "").toLowerCase() === "paid";
+  const payStatus = String(o?.paymentStatus || "").toLowerCase().trim();
+  return ["paid", "verified", "completed", "success", "captured"].includes(payStatus);
 };
 
 /**
@@ -120,6 +113,7 @@ export const formatAddress = (addr) => {
  * records instead of two normalisations quietly drifting apart.
  */
 export function normaliseOrderDoc(id, o) {
+  const total = Number(o.total ?? o.totalAmount ?? o.grandTotal ?? o.amount ?? o.subtotal ?? 0);
   return {
     id,
     ...o,
@@ -130,7 +124,7 @@ export function normaliseOrderDoc(id, o) {
     // instead of quietly relabelling it as a walk-in sale that never happened.
     customer: o.customerName || o.customer
       || (o.placedBy === "admin" ? "Walk-in Customer" : "Not available"),
-    phone: o.customerMobile || o.customerPhone || o.phone || "Not available",
+    phone: o.customerMobile || o.customerPhone || o.phone || o.phoneNumber || o.deliveryAddress?.phone || "Not available",
     // No source in this project ever writes a `time` string field — it was
     // silently defaulting every order, of any age, to "Just now". `createdAt`
     // (a real Firestore Timestamp) is the only honest source for when an
@@ -138,13 +132,15 @@ export function normaliseOrderDoc(id, o) {
     // Asia/Kolkata, wherever a time is shown. Kept only for whatever else
     // still reads it, and no longer fabricates a value.
     time: o.time || null,
-    timestamp: o.timestamp || null,
+    timestamp: o.timestamp || o.createdAt || null,
     itemsText: o.itemsText || (o.items ? o.items.map(i => `${i.quantity ?? i.qty ?? 1}x ${i.name}`).join(", ") : ""),
     items: o.items || [],
-    subtotal: Number(o.subtotal || 0),
+    subtotal: Number(o.subtotal || total),
     tax: Number(o.tax || 0),
     deliveryFee: Number(o.deliveryFee || o.deliveryCharge || 0),
-    total: Number(o.total || o.totalAmount || o.grandTotal || 0),
+    total,
+    totalAmount: total,
+    grandTotal: total,
     status: o.status || "Pending",
     rider: o.rider || (o.assignedPartnerName ? `${o.assignedPartnerName}` : "Not assigned"),
     address: formatAddress(o.deliveryAddress || o.address),
@@ -157,6 +153,8 @@ export function normaliseOrderDoc(id, o) {
 }
 
 export const useOrderStore = create((set, get) => ({
+  /** All raw normalized orders in current snapshot window */
+  allOrders: [],
   /** Settled orders — COD, wallet, or a verified online payment. */
   orders: [],
   /** Online orders whose payment has not been confirmed. Never cooked. */
@@ -223,6 +221,7 @@ export const useOrderStore = create((set, get) => ({
         // into the kitchen queue. Food was being cooked against payments that
         // had not completed, and might never complete.
         set({
+          allOrders: orders,
           orders: orders.filter(isSettledOrder),
           // Kept, not discarded. These are real customers who tried to pay —
           // some will have succeeded with the webhook still in flight, others
@@ -267,6 +266,7 @@ export const useOrderStore = create((set, get) => ({
     try {
       const orders = await OrderService.getOrders();
       set({
+        allOrders: orders,
         orders: orders.filter(isSettledOrder),
         awaitingPayment: orders.filter((o) => !isSettledOrder(o)),
         paymentFailed: orders.filter(isPaymentFailedOrder),

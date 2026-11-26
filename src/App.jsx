@@ -35,6 +35,7 @@ import MealPlans from "./pages/MealPlans";
 import NutritionDashboard from "./pages/NutritionDashboard";
 import DietCategories from "./pages/DietCategories";
 import Subscriptions from "./pages/Subscriptions";
+import SubscriptionPlans from "./pages/SubscriptionPlans";
 import LiveCommandCenter from "./pages/LiveCommandCenter";
 import DietOffersBanners from "./pages/DietOffersBanners";
 import { MediaLibrary } from "./pages/MediaLibrary";
@@ -149,6 +150,14 @@ export const App = () => {
               element={
                 <RBACGuard allowedRoles={["Super Admin", "Admin"]}>
                   <DietCategories />
+                </RBACGuard>
+              }
+            />
+            <Route
+              path="subscription-plans"
+              element={
+                <RBACGuard allowedRoles={["Super Admin", "Admin"]}>
+                  <SubscriptionPlans />
                 </RBACGuard>
               }
             />
