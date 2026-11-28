@@ -148,10 +148,17 @@ export const SubscriptionCard = ({
 
               <span className="text-slate-300">•</span>
 
-              <span className="flex items-center gap-1 text-slate-500 truncate" title={sub.deliveryAddress?.addressLine1 || sub.locality || "Standard Service Area"}>
-                <span className="material-symbols-outlined text-[14px] text-slate-400">location_on</span>
-                {sub.locality || sub.deliveryAddress?.locality || "Local Service Area"}
-              </span>
+              {(() => {
+                const addr = sub.deliveryAddress || sub.deliveryAddressSnapshot || customer?.defaultAddress || null;
+                const addrText = addr?.addressLine || addr?.addressLine1 || sub.locality || "Local Service Area";
+                const door = addr?.houseNumber ? `Door ${addr.houseNumber}, ` : "";
+                return (
+                  <span className="flex items-center gap-1 text-slate-500 truncate max-w-[280px]" title={`${door}${addrText}`}>
+                    <span className="material-symbols-outlined text-[14px] text-emerald-600 shrink-0">location_on</span>
+                    <span className="truncate">{door}{addrText}</span>
+                  </span>
+                );
+              })()}
             </div>
           </div>
         </div>

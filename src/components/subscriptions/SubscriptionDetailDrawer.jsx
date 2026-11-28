@@ -605,17 +605,52 @@ export const SubscriptionDetailDrawer = ({
                 <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[10px]">
                   Delivery Address & Locality
                 </h4>
-                <div className="p-3 rounded-xl bg-[#FAF8F5] border border-slate-200 space-y-1">
-                  <div className="flex items-center gap-1.5 font-bold text-slate-900 text-sm">
-                    <span className="material-symbols-outlined text-emerald-600 text-base">location_on</span>
-                    {sub.deliveryAddress?.addressLine1 || sub.deliveryAddress?.street || customer?.defaultAddress?.addressLine1 || "Registered Address"}
-                  </div>
-                  <p className="text-slate-600 font-medium pl-6">
-                    {sub.deliveryAddress?.locality || sub.locality || customer?.defaultAddress?.locality || "Locality: Standard Service Area"}
-                  </p>
-                  <p className="text-slate-500 pl-6">
-                    {sub.deliveryAddress?.city || "Hyderabad"} - {sub.deliveryAddress?.pincode || "500081"}
-                  </p>
+                <div className="p-3.5 rounded-xl bg-[#FAF8F5] border border-slate-200 space-y-2">
+                  {(() => {
+                    const addr = sub.deliveryAddress || sub.deliveryAddressSnapshot || customer?.defaultAddress || null;
+                    const addressLine = addr?.addressLine || addr?.addressLine1 || addr?.street || "Registered Service Address";
+                    const door = addr?.houseNumber ? `Door / Flat: ${addr.houseNumber}` : null;
+                    const landmark = addr?.landmark ? `Landmark: ${addr.landmark}` : null;
+                    const contact = addr?.contactName ? `${addr.contactName} (${addr.contactPhone || sub._customerPhone})` : null;
+                    const instructions = addr?.deliveryInstructions || sub.deliveryInstructions || null;
+
+                    return (
+                      <div className="space-y-1.5">
+                        <div className="flex items-start gap-2 font-bold text-slate-900 text-sm">
+                          <span className="material-symbols-outlined text-emerald-600 text-lg shrink-0 mt-0.5">location_on</span>
+                          <div>
+                            <div className="flex items-center gap-2">
+                              {addr?.label && (
+                                <span className="text-[10px] uppercase font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                                  {addr.label}
+                                </span>
+                              )}
+                              <span>{addressLine}</span>
+                            </div>
+                            {(door || landmark) && (
+                              <p className="text-xs text-slate-600 font-medium mt-0.5">
+                                {[door, landmark].filter(Boolean).join(" • ")}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        {contact && (
+                          <div className="flex items-center gap-1.5 text-xs text-slate-600 pl-6 font-semibold">
+                            <span className="material-symbols-outlined text-slate-400 text-sm">person</span>
+                            <span>Recipient: {contact}</span>
+                          </div>
+                        )}
+
+                        {instructions && (
+                          <div className="p-2.5 rounded-lg bg-amber-50/80 border border-amber-200 text-amber-900 text-xs font-medium flex items-start gap-1.5 mt-2">
+                            <span className="material-symbols-outlined text-amber-700 text-sm shrink-0">info</span>
+                            <span>Instructions: {instructions}</span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 

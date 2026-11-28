@@ -85,13 +85,23 @@ export const Coupons = () => {
     }
   };
 
-  const handleOpenAddModal = () => {
+  const handleOpenAddModal = (cat = "BOTH") => {
     setEditCouponId(null);
     setCouponName("");
     setCode("");
     setDescription("");
     setTerms("Valid on select meal plans and orders. Cannot be combined with other promotional offers.");
-    setCategory("BOTH");
+    setCategory(cat);
+    if (cat === "FOOD_ORDER") {
+      setAppliesRegular(true);
+      setAppliesSubscription(false);
+    } else if (cat === "SUBSCRIPTION") {
+      setAppliesRegular(false);
+      setAppliesSubscription(true);
+    } else {
+      setAppliesRegular(true);
+      setAppliesSubscription(true);
+    }
     setDiscountType("Percentage");
     setDiscountValue("15");
     setMaxDiscount("250");
@@ -102,14 +112,12 @@ export const Coupons = () => {
     setUserLimit("1");
     setCampaignBudget("50000");
     setUserEligibility("ALL");
-    setAppliesRegular(true);
-    setAppliesSubscription(true);
     setSubWeekly(true);
     setSubMonthly(true);
     setSubQuarterly(true);
     setAllowedSlots(["breakfast", "lunch", "snacks", "dinner"]);
     setAppliesRenewal(true);
-    setAppliesSwitching(false);
+    setAppliesSwitching(true);
     setStatus("Active");
     setShowToCustomer(true);
     setAutoApply(false);
@@ -322,11 +330,10 @@ export const Coupons = () => {
       const isExp = c.status === "Expired" || (c.expiresAt && new Date(c.expiresAt) < new Date());
 
       if (filterTab === "ALL") return true;
-      if (filterTab === "ACTIVE") return isAct && !isExp;
-      if (filterTab === "PUBLIC") return isPub;
-      if (filterTab === "HIDDEN") return !isPub;
-      if (filterTab === "SUBSCRIPTION") return c.category === "SUBSCRIPTION" || c.appliesSubscription;
-      if (filterTab === "FOOD_ORDER") return c.category === "FOOD_ORDER" || c.appliesRegular;
+      if (filterTab === "FOOD_ORDER") return c.category === "FOOD_ORDER" || (c.appliesRegular && !c.appliesSubscription);
+      if (filterTab === "SUBSCRIPTION") return c.category === "SUBSCRIPTION" || (c.appliesSubscription && !c.appliesRegular);
+      if (filterTab === "UNIVERSAL") return c.category === "BOTH" || (c.appliesRegular && c.appliesSubscription);
+      if (filterTab === "SCHEDULED") return c.validFrom && new Date(c.validFrom) > new Date();
       if (filterTab === "EXPIRED") return isExp;
       return true;
     });
@@ -352,13 +359,31 @@ export const Coupons = () => {
           </p>
         </div>
 
-        <button
-          onClick={handleOpenAddModal}
-          className="bg-[#245B43] hover:bg-[#1B4533] text-white font-bold text-xs px-5 py-2.5 rounded-xl border-t border-white/20 transition-all flex items-center gap-2 shadow-xs cursor-pointer"
-        >
-          <span className="material-symbols-outlined text-[18px]">add</span>
-          Create New Coupon
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => handleOpenAddModal("FOOD_ORDER")}
+            className="bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 transition-all flex items-center gap-1.5 shadow-3xs cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[16px] text-blue-600">lunch_dining</span>
+            Create Food Coupon
+          </button>
+
+          <button
+            onClick={() => handleOpenAddModal("SUBSCRIPTION")}
+            className="bg-[#245B43] hover:bg-[#1B4533] text-white font-bold text-xs px-4 py-2.5 rounded-xl border-t border-white/20 transition-all flex items-center gap-1.5 shadow-xs cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[16px]">confirmation_number</span>
+            Create Subscription Ticket
+          </button>
+
+          <button
+            onClick={() => handleOpenAddModal("BOTH")}
+            className="bg-emerald-50 hover:bg-emerald-100/80 text-emerald-900 font-bold text-xs px-3.5 py-2.5 rounded-xl border border-emerald-200 transition-all flex items-center gap-1.5 shadow-3xs cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[16px] text-emerald-700">all_inclusive</span>
+            Create Universal
+          </button>
+        </div>
       </div>
 
       {/* ── 7 KPI Metrics Row ── */}
@@ -409,11 +434,10 @@ export const Coupons = () => {
         <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1 md:pb-0">
           {[
             { id: "ALL", label: "All Coupons" },
-            { id: "ACTIVE", label: "Active" },
-            { id: "PUBLIC", label: "Public (App)" },
-            { id: "SUBSCRIPTION", label: "Subscriptions" },
             { id: "FOOD_ORDER", label: "Food Orders" },
-            { id: "HIDDEN", label: "Hidden / VIP" },
+            { id: "SUBSCRIPTION", label: "Subscriptions" },
+            { id: "UNIVERSAL", label: "Universal" },
+            { id: "SCHEDULED", label: "Scheduled" },
             { id: "EXPIRED", label: "Expired" },
           ].map((tab) => (
             <button
@@ -846,6 +870,47 @@ export const Coupons = () => {
                     </div>
                   </div>
                 )}
+
+                {/* ── Live Customer App Preview (BurgerMovieTicketCoupon Design) ── */}
+                <div className="p-4 bg-slate-100 rounded-2xl border border-slate-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-extrabold text-[11px] text-slate-500 uppercase tracking-wider block">
+                      Customer App Live Preview
+                    </span>
+                    <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full">
+                      HOMBITES SPECIAL TICKET
+                    </span>
+                  </div>
+                  <div className="relative flex rounded-2xl overflow-hidden border border-[#A8D5BA] shadow-xs bg-white">
+                    {/* Left Burger Stub */}
+                    <div className="w-24 bg-[#0B4D3B] text-white p-3 flex flex-col items-center justify-center text-center shrink-0 border-r-2 border-dashed border-[#A8D5BA]">
+                      <span className="text-2xl mb-1">🍔</span>
+                      <span className="text-[8px] font-black tracking-widest text-[#B7D52D] uppercase leading-tight">
+                        HOMBITES SPECIAL TICKET
+                      </span>
+                    </div>
+                    {/* Right Ticket Body */}
+                    <div className="flex-1 p-3.5 bg-[#F8F5EE] flex flex-col justify-between">
+                      <div className="flex justify-between items-start">
+                        <div>
+                          <div className="text-sm font-black text-[#0B4D3B]">
+                            {discountType === "Percentage" ? `${discountValue || 0}% OFF` : `₹${discountValue || 0} FLAT OFF`}
+                          </div>
+                          <div className="text-[10px] text-slate-600 font-semibold line-clamp-1">
+                            {couponName || description || "Special offer on your delicious meals"}
+                          </div>
+                        </div>
+                        <span className="font-mono font-black text-xs px-2 py-0.5 rounded bg-white border border-[#0B4D3B]/20 text-[#0B4D3B]">
+                          {code || "CODE"}
+                        </span>
+                      </div>
+                      <div className="text-[9px] text-slate-400 font-medium mt-2 flex justify-between">
+                        <span>Min: ₹{minOrder || 0}</span>
+                        <span>Expires: {expiryDate || "Never"}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
 
                 {/* Eligibility & Limits */}
                 <div className="grid grid-cols-3 gap-3">
