@@ -7,6 +7,7 @@ import {
 import {
   inr,
   fmtDate,
+  fmtDateTime,
   getPlanSnapshot,
   getSubscriptionSlots,
   calculateEntitlements,
@@ -202,10 +203,36 @@ export const SubscriptionCard = ({
           </div>
 
           <div className="text-right">
-            <span className="text-sm font-black text-slate-900 block tabular-nums">
-              {inr(sub._planPrice)}
-            </span>
-            <span className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
+            {(() => {
+              const appliedCpn = sub.appliedCoupon || (sub.couponCode ? { code: sub.couponCode } : null);
+              const discountVal = sub.couponDiscountAmount || sub.discountAmount || (appliedCpn?.discountRupees) || 0;
+              const hasCoupon = Boolean(appliedCpn && (discountVal > 0 || sub.actualAmountPaidPaise != null));
+              const actualPaid = sub.actualAmountPaidPaise != null 
+                ? sub.actualAmountPaidPaise / 100 
+                : (sub.finalPricePaise != null ? sub.finalPricePaise / 100 : (hasCoupon ? Math.max(0, sub._planPrice - discountVal) : sub._planPrice));
+              
+              return (
+                <div>
+                  <div className="flex items-center justify-end gap-1.5">
+                    {hasCoupon && discountVal > 0 && (
+                      <span className="text-[11px] text-slate-400 line-through tabular-nums font-semibold">
+                        {inr(sub._planPrice)}
+                      </span>
+                    )}
+                    <span className="text-sm font-black text-slate-900 block tabular-nums">
+                      {inr(actualPaid)}
+                    </span>
+                  </div>
+                  {hasCoupon && (
+                    <div className="inline-flex items-center gap-1 text-[9px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded mt-0.5">
+                      <span className="material-symbols-outlined text-[10px]">local_offer</span>
+                      {appliedCpn?.code || "COUPON"}: -{inr(discountVal)}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+            <span className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded mt-1 block">
               {entitlements.totalPurchased} total meals
             </span>
           </div>
@@ -346,7 +373,7 @@ export const SubscriptionCard = ({
               return (
                 <div
                   key={meal.slotId}
-                  className="p-3 rounded-2xl border border-[#E1E6E0] bg-white space-y-1.5"
+                  className="p-3 rounded-2xl border border-[#E1E6E0] bg-white space-y-2 hover:border-[#245B43]/30 transition"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -361,45 +388,80 @@ export const SubscriptionCard = ({
                       </div>
                     </div>
 
-                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${statusCfg.badge}`}>
-                      <span className="material-symbols-outlined text-[11px]">{statusCfg.icon}</span>
-                      {statusCfg.label}
-                    </span>
+                    {meal.isCustomerSelected ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border bg-emerald-50 text-emerald-800 border-emerald-300">
+                        <span className="material-symbols-outlined text-[12px] text-emerald-600">verified</span>
+                        Customer Confirmed
+                      </span>
+                    ) : meal.isDefaultAssigned ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border bg-slate-50 text-slate-600 border-slate-200">
+                        <span className="material-symbols-outlined text-[12px]">auto_fix_normal</span>
+                        Default Assigned
+                      </span>
+                    ) : (
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${statusCfg.badge}`}>
+                        <span className="material-symbols-outlined text-[11px]">{statusCfg.icon}</span>
+                        {statusCfg.label}
+                      </span>
+                    )}
                   </div>
 
                   {/* Meal Item Content */}
-                  <div className="pl-6 text-xs space-y-1">
-                    <div className="font-semibold text-slate-800 flex items-center gap-1.5">
-                      <span className="truncate">{meal.dishTitle}</span>
-                      {meal.dietaryType?.toLowerCase().includes("non") ? (
-                        <span className="text-[9px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded">
-                          Non-Veg
-                        </span>
-                      ) : (
-                        <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 rounded">
-                          Pure Veg
-                        </span>
+                  <div className="pl-6 text-xs space-y-1.5">
+                    <div className="flex items-start gap-2.5">
+                      {meal.imageUrl && (
+                        <img
+                          src={meal.imageUrl}
+                          alt={meal.dishTitle}
+                          className="w-10 h-10 rounded-xl object-cover border border-[#E1E6E0] shrink-0"
+                        />
                       )}
+                      <div className="flex-1 min-w-0">
+                        <div className="font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
+                          <span className="truncate">{meal.dishTitle}</span>
+                          {meal.portion > 1 && (
+                            <span className="text-[9px] font-black text-[#245B43] bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 rounded">
+                              {meal.portion}x Portion
+                            </span>
+                          )}
+                          {meal.dietaryType?.toLowerCase().includes("non") ? (
+                            <span className="text-[9px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded">
+                              Non-Veg
+                            </span>
+                          ) : (
+                            <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 rounded">
+                              Pure Veg
+                            </span>
+                          )}
+                        </div>
+                        {meal.confirmedAt && (
+                          <span className="text-[10px] text-slate-400 block mt-0.5">
+                            Confirmed at: {fmtDateTime(meal.confirmedAt)}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {/* Customer-Customized Notice */}
                     {meal.isCustomized && (
-                      <p className="text-[11px] text-purple-700 bg-purple-50 px-2 py-0.5 rounded-md border border-purple-200 font-medium">
-                        Customization: {meal.customizationNote || "Customer preferences applied"}
+                      <p className="text-[11px] text-purple-800 bg-purple-50 px-2.5 py-1 rounded-lg border border-purple-200 font-medium flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[13px] text-purple-600">tune</span>
+                        <span>Customization: {meal.customizationNote || "Customer preferences applied"}</span>
                       </p>
                     )}
 
                     {/* Customer-Selected Replacement Notice */}
                     {meal.isReplacement && (
-                      <p className="text-[11px] text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200 font-medium">
-                        Replaced: {meal.replacedDishName || "Substituted dish choice"}
+                      <p className="text-[11px] text-indigo-800 bg-indigo-50 px-2.5 py-1 rounded-lg border border-indigo-200 font-medium flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[13px] text-indigo-600">sync_alt</span>
+                        <span>Replaced: {meal.replacedDishName || "Substituted dish choice"}</span>
                       </p>
                     )}
 
                     {/* Selection Pending Notice */}
                     {meal.status === "pending_selection" && (
-                      <p className="text-[10px] text-amber-600 font-medium flex items-center gap-1">
-                        <span className="material-symbols-outlined text-[12px]">info</span>
+                      <p className="text-[10px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 font-medium flex items-center gap-1">
+                        <span className="material-symbols-outlined text-[12px] text-amber-600">info</span>
                         Customer selection pending. Chef standard menu will be prepared.
                       </p>
                     )}

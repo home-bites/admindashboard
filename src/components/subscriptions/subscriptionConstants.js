@@ -87,6 +87,8 @@ export const CUSTOMER_TYPE_CONFIG = {
 };
 
 export const MEAL_STATUS_CONFIG = {
+  confirmed: { label: "Customer Confirmed", badge: "bg-emerald-50 text-emerald-800 border-emerald-300", icon: "verified" },
+  upcoming: { label: "Scheduled", badge: "bg-slate-100 text-slate-700 border-slate-200", icon: "schedule" },
   scheduled: { label: "Scheduled", badge: "bg-slate-100 text-slate-700 border-slate-200", icon: "schedule" },
   pending_selection: { label: "Selection Pending", badge: "bg-amber-50 text-amber-700 border-amber-300", icon: "edit_calendar" },
   customized: { label: "Customized", badge: "bg-purple-50 text-purple-700 border-purple-200", icon: "tune" },

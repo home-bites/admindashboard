@@ -1,4 +1,6 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
+import { collection, query, where, getDocs } from "firebase/firestore";
+import { db } from "../../firebase/firebaseConfig";
 import {
   SLOT_CONFIG,
   MEAL_STATUS_CONFIG,
@@ -18,7 +20,38 @@ export const DailyMealOperationsView = ({
 }) => {
   const [selectedSlot, setSelectedSlot] = useState("ALL");
   const [demandDate, setDemandDate] = useState(() => istToday());
+  const [demandSelections, setDemandSelections] = useState([]);
+  const [loadingDemand, setLoadingDemand] = useState(false);
   const [search, setSearch] = useState("");
+
+  useEffect(() => {
+    let isMounted = true;
+    if (demandDate === istToday()) {
+      setDemandSelections(todaySelections);
+      return;
+    }
+    async function loadDemandSelections() {
+      setLoadingDemand(true);
+      try {
+        const q = query(
+          collection(db, "subscriptionMealSelections"),
+          where("date", "==", demandDate)
+        );
+        const snap = await getDocs(q);
+        if (isMounted) {
+          setDemandSelections(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        }
+      } catch (err) {
+        console.warn("Could not load demand selections for date:", demandDate, err);
+      } finally {
+        if (isMounted) setLoadingDemand(false);
+      }
+    }
+    loadDemandSelections();
+    return () => { isMounted = false; };
+  }, [demandDate, todaySelections]);
+
+  const effectiveSelections = demandDate === istToday() ? todaySelections : demandSelections;
 
   // Aggregate all meal requirements for demandDate
   const aggregatedMeals = useMemo(() => {
@@ -28,7 +61,7 @@ export const DailyMealOperationsView = ({
       .forEach((sub) => {
         const cust = customerById[sub.userId || sub.customerId];
         const allergies = formatAllergies(cust, sub);
-        const resolved = resolveTodayMeals(sub, todaySelections, demandDate);
+        const resolved = resolveTodayMeals(sub, effectiveSelections, demandDate);
 
         resolved.forEach((m) => {
           list.push({
@@ -43,7 +76,10 @@ export const DailyMealOperationsView = ({
             slotInfo: m.slotInfo,
             dishTitle: m.dishTitle,
             dishes: m.dishes,
+            imageUrl: m.imageUrl,
             portion: m.portion || 1,
+            isCustomerSelected: m.isCustomerSelected,
+            isDefaultAssigned: m.isDefaultAssigned,
             isCustomized: m.isCustomized,
             customizationNote: m.customizationNote,
             isReplacement: m.isReplacement,
@@ -53,13 +89,14 @@ export const DailyMealOperationsView = ({
             statusLabel: m.statusLabel,
             deliveryTime: m.deliveryTime,
             deliveryStatus: m.deliveryStatus,
+            confirmedAt: m.confirmedAt,
             subscription: sub,
           });
         });
       });
 
     return list;
-  }, [subscriptions, customerById, todaySelections, demandDate]);
+  }, [subscriptions, customerById, effectiveSelections, demandDate]);
 
   // Filtered by slot and search
   const filteredMeals = useMemo(() => {
@@ -129,6 +166,11 @@ export const DailyMealOperationsView = ({
               onChange={(e) => setDemandDate(e.target.value)}
               className="px-3 py-1.5 bg-[#FAF8F5] border border-[#E1E6E0] rounded-xl text-xs font-bold text-slate-800 outline-none focus:border-[#245B43]"
             />
+            {loadingDemand && (
+              <span className="material-symbols-outlined text-xs text-[#245B43] animate-spin">
+                progress_activity
+              </span>
+            )}
             <button
               onClick={() => setDemandDate(istToday())}
               className="px-2.5 py-1.5 rounded-xl bg-slate-100 text-xs font-bold text-slate-700 hover:bg-slate-200 transition"
@@ -274,27 +316,67 @@ export const DailyMealOperationsView = ({
                   )}
 
                   {/* Dish Title & Portions */}
-                  <div className="p-3 rounded-xl bg-[#FAF8F5] border border-slate-200 space-y-1.5 my-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-slate-900 text-xs truncate max-w-[180px]">
-                        {meal.dishTitle}
-                      </span>
-                      <span className="text-xs font-black text-[#245B43] bg-white border border-slate-200 px-2 py-0.5 rounded-md">
-                        {meal.portion}x Portion
-                      </span>
+                  <div className="p-3 rounded-xl bg-[#FAF8F5] border border-slate-200 space-y-2 my-2.5">
+                    <div className="flex items-start gap-2.5">
+                      {meal.imageUrl && (
+                        <img
+                          src={meal.imageUrl}
+                          alt={meal.dishTitle}
+                          className="w-10 h-10 rounded-xl object-cover border border-slate-200 shrink-0"
+                        />
+                      )}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="font-bold text-slate-900 text-xs truncate">
+                            {meal.dishTitle}
+                          </span>
+                          <span className="text-xs font-black text-[#245B43] bg-white border border-slate-200 px-2 py-0.5 rounded-md shrink-0">
+                            {meal.portion}x Portion
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 mt-1">
+                          {meal.isCustomerSelected ? (
+                            <span className="inline-flex items-center gap-1 text-[9px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-300 px-1.5 py-0.2 rounded">
+                              <span className="material-symbols-outlined text-[11px] text-emerald-600">verified</span>
+                              Customer Confirmed
+                            </span>
+                          ) : meal.isDefaultAssigned ? (
+                            <span className="inline-flex items-center gap-1 text-[9px] font-bold text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.2 rounded">
+                              <span className="material-symbols-outlined text-[11px]">auto_fix_normal</span>
+                              Default Assigned
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[9px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded">
+                              <span className="material-symbols-outlined text-[11px]">schedule</span>
+                              {meal.statusLabel || "Pending Choice"}
+                            </span>
+                          )}
+                          {meal.dietaryType?.toLowerCase().includes("non") ? (
+                            <span className="text-[9px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded">
+                              Non-Veg
+                            </span>
+                          ) : (
+                            <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 rounded">
+                              Pure Veg
+                            </span>
+                          )}
+                        </div>
+                      </div>
                     </div>
 
                     {/* Customization Note */}
                     {meal.isCustomized && (
-                      <p className="text-[11px] text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200 font-medium">
-                        Customization: {meal.customizationNote}
+                      <p className="text-[11px] text-purple-800 bg-purple-50 px-2.5 py-1 rounded-lg border border-purple-200 font-medium flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[13px] text-purple-600">tune</span>
+                        <span>Customization: {meal.customizationNote}</span>
                       </p>
                     )}
 
                     {/* Replacement Note */}
                     {meal.isReplacement && (
-                      <p className="text-[11px] text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200 font-medium">
-                        Substituted: {meal.replacedDishName}
+                      <p className="text-[11px] text-indigo-800 bg-indigo-50 px-2.5 py-1 rounded-lg border border-indigo-200 font-medium flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[13px] text-indigo-600">sync_alt</span>
+                        <span>Substituted: {meal.replacedDishName}</span>
                       </p>
                     )}
                   </div>

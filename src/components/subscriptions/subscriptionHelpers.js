@@ -305,6 +305,16 @@ export function getAttentionIndicators(sub, todaySelections = [], customer = nul
         icon: "swap_horiz",
       });
     }
+
+    const hasCustomized = todaySelections.some((s) => s.isCustomized || s.customization || s.instructions || s.specialInstructions);
+    if (hasCustomized) {
+      flags.push({
+        id: "customization_requested",
+        label: "Customer Meal Instructions Active",
+        urgent: false,
+        icon: "tune",
+      });
+    }
   }
 
   return flags;
@@ -406,25 +416,39 @@ export function resolveTodayMeals(sub, selections = [], todayStr = istToday()) {
     }
 
     if (sel) {
+      const confirmedName =
+        sel.mealName ||
+        sel.mealNameSnapshot ||
+        sel.dishName ||
+        sel.selectedDish ||
+        sel.itemTitle ||
+        sel.name ||
+        "";
+
+      const isDefault = Boolean(sel.isDefaultAssigned);
+      const isConfirmed = !isDefault && Boolean(confirmedName);
+
       return {
         slotId,
         slotInfo,
-        status: String(sel.status || "scheduled").toLowerCase(),
-        statusLabel: sel.status || "Scheduled",
-        dishTitle: sel.dishName || sel.selectedDish || sel.itemTitle || sel.name || "Chef's Curated Selection",
-        dishes: sel.dishes || [sel.dishName || sel.selectedDish || "Nutritious Balanced Meal"],
-        imageUrl: sel.imageUrl || sel.thumbnail || null,
+        status: String(sel.status || (isConfirmed ? "confirmed" : "scheduled")).toLowerCase(),
+        statusLabel: isConfirmed ? "Customer Confirmed" : (isDefault ? "Default Assigned" : (sel.status || "Scheduled")),
+        dishTitle: confirmedName || "Chef's Curated Selection",
+        dishes: sel.dishes || (confirmedName ? [confirmedName] : ["Nutritious Balanced Meal"]),
+        imageUrl: sel.imageUrl || sel.thumbnail || sel.mealImage || null,
         portion: sel.portion || sel.quantity || 1,
         addOns: sel.addOns || sel.addons || [],
-        isCustomerSelected: !sel.isDefaultAssigned,
-        isCustomized: !!(sel.isCustomized || sel.customizationNote || sel.specialInstructions),
-        customizationNote: sel.customizationNote || sel.specialInstructions || null,
+        isCustomerSelected: isConfirmed,
+        isDefaultAssigned: isDefault,
+        isCustomized: !!(sel.isCustomized || sel.customization || sel.customizationNote || sel.specialInstructions || sel.instructions),
+        customizationNote: sel.customization || sel.customizationNote || sel.specialInstructions || sel.instructions || null,
         isReplacement: !!(sel.isReplacement || sel.replacedDishName),
         replacedDishName: sel.replacedDishName || null,
         dietaryType: sel.dietaryType || sub.foodType || "Veg",
         deliveryTime: sel.deliveryTime || slotInfo.time,
         preparationStatus: sel.preparationStatus || sel.status || "Scheduled",
         deliveryStatus: sel.deliveryStatus || "Pending Dispatch",
+        confirmedAt: sel.confirmedAt || sel.selectedAt || sel.updatedAt || null,
       };
     }
 

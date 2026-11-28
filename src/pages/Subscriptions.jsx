@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { getFunctions, httpsCallable } from "firebase/functions";
-import { collection, query, where, getDocs, orderBy } from "firebase/firestore";
+import { collection, query, where, getDocs, orderBy, onSnapshot } from "firebase/firestore";
 import { app, db } from "../firebase/firebaseConfig";
 import { useLiveCollection } from "../hooks/useLiveCollection";
 import { useUiStore } from "../store/uiStore";
@@ -463,15 +463,15 @@ export const Subscriptions = () => {
   }, [error, addToast]);
 
   useEffect(() => {
-    let isMounted = true;
-    async function loadTodaySelections() {
-      try {
-        const q = query(
-          collection(db, "subscriptionMealSelections"),
-          where("date", "==", istToday())
-        );
-        const snap = await getDocs(q);
-        if (isMounted) {
+    let unsub = () => {};
+    try {
+      const q = query(
+        collection(db, "subscriptionMealSelections"),
+        where("date", "==", istToday())
+      );
+      unsub = onSnapshot(
+        q,
+        (snap) => {
           const map = {};
           snap.docs.forEach((doc) => {
             const data = { id: doc.id, ...doc.data() };
@@ -479,13 +479,15 @@ export const Subscriptions = () => {
             map[data.subscriptionId].push(data);
           });
           setTodaySelectionsBySub(map);
+        },
+        (e) => {
+          console.warn("Could not load today meal selections:", e);
         }
-      } catch (e) {
-        console.warn("Could not load today meal selections:", e);
-      }
+      );
+    } catch (e) {
+      console.warn("Could not set up today meal selections listener:", e);
     }
-    loadTodaySelections();
-    return () => { isMounted = false; };
+    return () => unsub();
   }, []);
 
   const openDetailDrawer = async (s) => {

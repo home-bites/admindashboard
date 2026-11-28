@@ -483,30 +483,50 @@ export const SubscriptionDetailDrawer = ({
                         {purchasedSlots.map((slotId) => {
                           const slotInfo = SLOT_CONFIG.find((s) => s.id === slotId);
                           const sel = allSelections.find((s) => s.date === day.dateStr && s.slot === slotId);
+                          const confirmedDishName = sel?.mealName || sel?.mealNameSnapshot || sel?.dishName || sel?.name || "";
+                          const isConfirmed = Boolean(confirmedDishName && !sel?.isDefaultAssigned);
+                          const isDefault = Boolean(sel?.isDefaultAssigned);
 
                           return (
                             <div
                               key={slotId}
-                              className="p-2 rounded-xl bg-[#FAF8F5] border border-slate-200/80 flex items-center justify-between text-[11px]"
+                              className="p-2.5 rounded-xl bg-[#FAF8F5] border border-slate-200/80 flex items-center justify-between text-[11px] gap-2"
                             >
-                              <div className="flex items-center gap-1.5">
-                                <span>{slotInfo?.foodIcon || "🍲"}</span>
-                                <div>
-                                  <span className="font-bold text-slate-800 block">{slotInfo?.label}</span>
-                                  <span className="text-[10px] text-slate-500 font-medium truncate block max-w-[140px]">
-                                    {sel?.dishName || sel?.name || "Standard Platter"}
+                              <div className="flex items-center gap-2 min-w-0 flex-1">
+                                <span className="text-base">{slotInfo?.foodIcon || "🍲"}</span>
+                                <div className="min-w-0 flex-1">
+                                  <span className="font-bold text-slate-800 block text-[11px]">{slotInfo?.label}</span>
+                                  <span className="text-[11px] font-semibold text-slate-900 truncate block">
+                                    {confirmedDishName || "Chef's Standard Platter"}
                                   </span>
+                                  {(sel?.customization || sel?.instructions || sel?.specialInstructions) && (
+                                    <span className="text-[10px] text-purple-700 block truncate font-medium">
+                                      Note: {sel.customization || sel.instructions || sel.specialInstructions}
+                                    </span>
+                                  )}
                                 </div>
                               </div>
 
-                              <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${
-                                sel?.status === "delivered"
-                                  ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                                  : isSkipped
+                              <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold border shrink-0 ${
+                                isSkipped
                                   ? "bg-stone-100 text-stone-600 border-stone-200"
-                                  : "bg-slate-100 text-slate-600 border-slate-200"
+                                  : sel?.status === "delivered"
+                                  ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                                  : isConfirmed
+                                  ? "bg-emerald-50 text-emerald-800 border-emerald-300"
+                                  : isDefault
+                                  ? "bg-slate-100 text-slate-600 border-slate-200"
+                                  : "bg-amber-50 text-amber-700 border-amber-200"
                               }`}>
-                                {isSkipped ? "Skipped" : sel?.status || "Scheduled"}
+                                {isSkipped
+                                  ? "Skipped"
+                                  : sel?.status === "delivered"
+                                  ? "Delivered"
+                                  : isConfirmed
+                                  ? "Confirmed"
+                                  : isDefault
+                                  ? "Default Menu"
+                                  : "Pending"}
                               </span>
                             </div>
                           );
@@ -667,23 +687,43 @@ export const SubscriptionDetailDrawer = ({
                     <span className="text-slate-600 font-medium">Plan MRP / Base Price</span>
                     <span className="font-bold text-slate-900">{inr(sub.originalPrice || sub._planPrice)}</span>
                   </div>
-                  {Number(sub.discountAmount || 0) > 0 && (
-                    <div className="py-2.5 flex items-center justify-between text-emerald-700">
-                      <span className="font-medium">Applied Promotional Discount</span>
-                      <span className="font-bold">- {inr(sub.discountAmount)}</span>
+                  {(sub.appliedCoupon || sub.couponCode || Number(sub.discountAmount || 0) > 0) && (
+                    <div className="py-2.5 flex items-center justify-between text-emerald-700 bg-emerald-50/60 px-2 rounded-lg my-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-sm">local_offer</span>
+                        <span className="font-bold uppercase font-mono">
+                          {sub.appliedCoupon?.code || sub.couponCode || "PROMO"}
+                        </span>
+                        {sub.appliedCoupon?.discountType && (
+                          <span className="text-[10px] text-emerald-600 font-medium">
+                            ({sub.appliedCoupon.discountType === "percentage" ? `${sub.appliedCoupon.discountValue}% Off` : `Flat ₹${sub.appliedCoupon.discountValue}`})
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-bold">
+                        - {inr(sub.appliedCoupon?.discountRupees || sub.couponDiscountAmount || sub.discountAmount || 0)}
+                      </span>
                     </div>
                   )}
                   <div className="py-2.5 flex items-center justify-between font-black text-sm">
                     <span className="text-slate-900">Total Net Amount Paid</span>
-                    <span className="text-[#245B43]">{inr(sub._planPrice)}</span>
+                    <span className="text-[#245B43]">
+                      {inr(
+                        sub.actualAmountPaidPaise != null
+                          ? sub.actualAmountPaidPaise / 100
+                          : (sub.finalPricePaise != null
+                              ? sub.finalPricePaise / 100
+                              : Math.max(0, sub._planPrice - (sub.discountAmount || sub.appliedCoupon?.discountRupees || 0)))
+                      )}
+                    </span>
                   </div>
                   <div className="py-2.5 flex items-center justify-between">
                     <span className="text-slate-600 font-medium">Payment Mode</span>
-                    <span className="font-bold uppercase text-slate-800">{sub.paymentMode || sub.paymentMethod || "Razorpay Online"}</span>
+                    <span className="font-bold uppercase text-slate-800">{sub.paymentMode || sub.paymentMethod || (sub.actualAmountPaidPaise === 0 ? "Promotional (Zero-Payable)" : "Razorpay Online")}</span>
                   </div>
                   <div className="py-2.5 flex items-center justify-between">
                     <span className="text-slate-600 font-medium">Transaction Reference</span>
-                    <span className="font-mono text-slate-600">{sub.paymentReference || sub.razorpayPaymentId || "TXN_VERIFIED"}</span>
+                    <span className="font-mono text-slate-600">{sub.paymentReference || sub.razorpayPaymentId || (sub.actualAmountPaidPaise === 0 ? "ZERO_PAYABLE_PROMO" : "TXN_VERIFIED")}</span>
                   </div>
                   {sub.refundStatus && (
                     <div className="py-2.5 flex items-center justify-between bg-sky-50 px-2 rounded-lg font-bold">
