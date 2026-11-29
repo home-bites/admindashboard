@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { where } from "firebase/firestore";
 import { getFunctions, httpsCallable } from "firebase/functions";
 import { app } from "../firebase/firebaseConfig";
 import { useUiStore } from "../store/uiStore";
@@ -8,6 +9,7 @@ import { useDeliveryPartnerStore } from "../store/deliveryPartnerStore";
 import {
   userRepository,
   deliveryPartnerRepository,
+  walletTransactionRepository,
 } from "../repositories";
 import {
   isDebitRow,
@@ -157,11 +159,28 @@ export const Wallet = () => {
     return () => { cancelled = true; };
   }, [ledgerAccountKey]);
 
+  const [serverTotals, setServerTotals] = useState({ totalCredited: 0, totalDebited: 0 });
+
   useEffect(() => {
     subscribeTransactions();
     subscribeOrders();
     subscribeDeliveryPartners();
+
+    let cancelled = false;
+    Promise.all([
+      walletTransactionRepository.sumWhere("amount", [where("type", "==", "CREDIT")]).catch(() => 0),
+      walletTransactionRepository.sumWhere("amount", [where("type", "==", "DEBIT")]).catch(() => 0),
+    ]).then(([credited, debited]) => {
+      if (!cancelled) {
+        setServerTotals({
+          totalCredited: Math.abs(Number(credited || 0)),
+          totalDebited: Math.abs(Number(debited || 0)),
+        });
+      }
+    });
+
     return () => {
+      cancelled = true;
       disconnectTransactions();
       disconnectOrders();
       disconnectDeliveryPartners();
@@ -172,27 +191,21 @@ export const Wallet = () => {
     subscribeDeliveryPartners, disconnectDeliveryPartners,
   ]);
 
-  // Financial KPIs computed
+  // Financial KPIs computed from server-side aggregation + pending refund rows
   const kpiStats = useMemo(() => {
-    let totalCredited = 0;
-    let totalDebited = 0;
     let pendingRefundsVal = 0;
     let pendingRefundsCount = 0;
 
     transactions.forEach((t) => {
       const amt = Math.abs(Number(t.amount || 0));
-      if (isDebitRow(t)) {
-        totalDebited += amt;
-      } else {
-        totalCredited += amt;
-      }
-
       if (t.type === "Refund" && t.status === "Pending") {
         pendingRefundsCount++;
         pendingRefundsVal += amt;
       }
     });
 
+    const totalCredited = serverTotals.totalCredited;
+    const totalDebited = serverTotals.totalDebited;
     const netCirculating = Math.max(0, totalCredited - totalDebited);
 
     return {
@@ -202,7 +215,7 @@ export const Wallet = () => {
       pendingRefundsVal,
       pendingRefundsCount,
     };
-  }, [transactions]);
+  }, [transactions, serverTotals]);
 
   const handleCreditWallet = async () => {
     if (!creditTarget) {

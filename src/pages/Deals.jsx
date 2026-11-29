@@ -172,7 +172,7 @@ export const Deals = () => {
   };
 
   // KPIs
-  const activeCount = deals.filter((d) => d.status === "Active" || d.isActive === true).length;
+  const activeDealCount = deals.filter((d) => d.status === "Active" || d.isActive === true).length;
   const linkedItemsCount = deals.filter((d) => (d.menuItemIds && d.menuItemIds.length > 0) || d.menuItemId).length;
 
   const filteredDeals = useMemo(() => {
@@ -217,7 +217,7 @@ export const Deals = () => {
         <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 shadow-xs flex items-center justify-between">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Active Deals</span>
-            <p className="text-2xl font-black text-emerald-600 mt-1">{activeCount} Live</p>
+            <p className="text-2xl font-black text-emerald-600 mt-1">{activeDealCount} Live</p>
             <p className="text-[10px] text-slate-400 mt-0.5">Visible to customers in app</p>
           </div>
           <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
