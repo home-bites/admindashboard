@@ -449,7 +449,9 @@ export const SubscriptionDetailDrawer = ({
               <div className="space-y-3">
                 {weekDays.map((day) => {
                   const isSkipped = (sub.skippedDates || []).includes(day.dateStr);
-                  const isPaused = sub.status?.toLowerCase() === "paused";
+                  const isPaused =
+                    sub.status?.toLowerCase() === "paused" ||
+                    (sub.pausedDates || []).includes(day.dateStr);
 
                   return (
                     <div

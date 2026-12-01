@@ -432,26 +432,64 @@ export const Subscriptions = () => {
     }
   };
 
+  const todayIstKey = istToday();
+
   const dailyOrderingStatus = useMemo(() => {
-    return appSettings.find((s) => s.id === "dailyOrderingStatus") || {};
-  }, [appSettings]);
+    const raw = appSettings.find((s) => s.id === "dailyOrderingStatus") || {};
+    const docDate = typeof raw.date === "string" ? raw.date : null;
+    let updatedDate = null;
+    if (raw.updatedAt) {
+      const d = toDate(raw.updatedAt);
+      if (d) {
+        updatedDate = new Date(d.getTime() + 5.5 * 60 * 60 * 1000)
+          .toISOString()
+          .slice(0, 10);
+      }
+    }
+    const effectiveDate = docDate || updatedDate;
+    if (!effectiveDate || effectiveDate !== todayIstKey) {
+      return { id: "dailyOrderingStatus", date: todayIstKey };
+    }
+    return raw;
+  }, [appSettings, todayIstKey]);
 
   const toggleSlotStatus = async (slotId) => {
+    const todayKey = istToday();
     try {
       const current = dailyOrderingStatus[slotId] !== false;
-      await repos.appSettingsRepository.update("dailyOrderingStatus", {
-        [slotId]: !current,
-        updatedAt: new Date().toISOString(),
-      });
-      addToast(`Updated ordering status for ${slotId}`, "success");
+      const nextVal = !current;
+      const raw = appSettings.find((s) => s.id === "dailyOrderingStatus") || {};
+      const isNewDay = raw.date !== todayKey;
+      const payload = isNewDay
+        ? {
+            date: todayKey,
+            breakfast: true,
+            lunch: true,
+            snacks: true,
+            dinner: true,
+            [slotId]: nextVal,
+            updatedAt: new Date().toISOString(),
+          }
+        : {
+            date: todayKey,
+            [slotId]: nextVal,
+            updatedAt: new Date().toISOString(),
+          };
+      await repos.appSettingsRepository.update("dailyOrderingStatus", payload);
+      addToast(`Updated ordering status for ${slotId} (${todayKey} IST)`, "success");
     } catch (e) {
       if (e.message?.includes("No document to update")) {
         await repos.appSettingsRepository.set("dailyOrderingStatus", {
           id: "dailyOrderingStatus",
+          date: todayKey,
+          breakfast: true,
+          lunch: true,
+          snacks: true,
+          dinner: true,
           [slotId]: false,
           updatedAt: new Date().toISOString(),
         });
-        addToast(`Updated ordering status for ${slotId}`, "success");
+        addToast(`Updated ordering status for ${slotId} (${todayKey} IST)`, "success");
       } else {
         addToast(`Failed to update status: ${e.message}`, "error");
       }
@@ -1286,7 +1324,7 @@ export const Subscriptions = () => {
                 </p>
               </div>
               <span className="text-[11px] font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-xl font-bold self-start sm:self-auto">
-                IST Service Timezone
+                IST Date: {todayIstKey}
               </span>
             </div>
 
