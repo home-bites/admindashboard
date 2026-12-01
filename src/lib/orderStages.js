@@ -180,12 +180,133 @@ export const STAGE_WRITE_STATUS = {
 };
 
 /**
- * @returns {{allowed: boolean, status?: string, reason?: string}}
+ * Evaluates whether an order has valid payment eligibility to enter
+ * acceptance, kitchen, or delivery stages.
+ *
+ * - COD is never confused with Wallet.
+ * - Wallet-only requires verified wallet debit evidence.
+ * - Mixed Wallet + Razorpay requires both wallet debit and online capture evidence.
+ * - Online/Razorpay requires authoritative captured payment evidence.
+ * - Zero-payable promotional (coupon) and authorized complimentary orders are explicitly handled.
  */
-export function planTransition(order, toStage) {
+export function evaluateOrderPaymentEligibility(order) {
+  if (typeof order !== 'object' || order === null) {
+    return { eligible: true, mode: 'unknown' };
+  }
+
+  const rawMethod = String(order.paymentMethod || '').toLowerCase().trim();
+  const payStatus = String(order.paymentStatus || '').toLowerCase().trim();
+  const isSettledStatus = ['completed', 'paid', 'captured', 'verified'].includes(payStatus);
+
+  const breakdown = (order.paymentBreakdown && typeof order.paymentBreakdown === 'object')
+    ? order.paymentBreakdown
+    : null;
+
+  const hasWalletEvidence =
+    order.walletDebited === true ||
+    Boolean(order.walletDebitTxId) ||
+    Boolean(breakdown?.walletTxnId) ||
+    (Number(breakdown?.walletUsed || 0) > 0 && isSettledStatus);
+
+  const hasOnlineEvidence =
+    order.paymentVerified === true ||
+    Boolean(order.razorpayPaymentId) ||
+    (Boolean(order.paymentId) && isSettledStatus) ||
+    (Boolean(breakdown?.gatewayRef) && breakdown.gatewayRef !== 'Wallet Debit' && isSettledStatus) ||
+    isSettledStatus;
+
+  // 1. Authorized complimentary / admin counter orders
+  if (
+    order.isComplimentary === true ||
+    String(order.placedBy || '').toLowerCase().trim() === 'admin' ||
+    rawMethod === 'complimentary'
+  ) {
+    return { eligible: true, mode: 'complimentary' };
+  }
+
+  // 2. Cash on Delivery (explicitly excludes Wallet)
+  if (rawMethod === 'cod' || rawMethod === 'cash on delivery' || rawMethod === 'cash') {
+    return { eligible: true, mode: 'cod' };
+  }
+
+  // 3. Zero-payable promotional orders (100% coupon-covered)
+  const payable = order.payableAmount !== undefined ? Number(order.payableAmount) : Number(order.totalAmount);
+  const hasCouponOrDiscount = Number(order.discountAmount || 0) > 0 || Boolean(String(order.couponCode || '').trim());
+  if (Number.isFinite(payable) && payable === 0 && (hasCouponOrDiscount || rawMethod === 'free')) {
+    return { eligible: true, mode: 'zero_payable_promo' };
+  }
+
+  // 4. Mixed Wallet + Online (Razorpay)
+  const walletUsed = Number(order.walletAmountUsed || breakdown?.walletUsed || 0);
+  const onlinePart = Number(breakdown?.onlinePaid || 0);
+  if (rawMethod === 'mixed' || (walletUsed > 0 && (onlinePart > 0 || (Number.isFinite(payable) && payable > 0 && rawMethod !== 'wallet')))) {
+    if (!hasWalletEvidence || !hasOnlineEvidence) {
+      return {
+        eligible: false,
+        mode: 'mixed',
+        reason: `Mixed payment is unverified (${order.paymentStatus || 'Pending'}). Both wallet debit and online payment must be confirmed.`,
+      };
+    }
+    return { eligible: true, mode: 'mixed' };
+  }
+
+  // 5. Wallet-only
+  if (rawMethod === 'wallet') {
+    if (!hasWalletEvidence) {
+      return {
+        eligible: false,
+        mode: 'wallet',
+        reason: `Wallet payment is unverified (${order.paymentStatus || 'Pending'}). Orders cannot be accepted until wallet debit is confirmed.`,
+      };
+    }
+    return { eligible: true, mode: 'wallet' };
+  }
+
+  // 6. Razorpay / Online
+  if (rawMethod && !hasOnlineEvidence) {
+    return {
+      eligible: false,
+      mode: 'online',
+      reason: `Payment is unverified (${order.paymentStatus || 'Pending'}). Non-COD orders cannot be accepted or prepared until payment is confirmed.`,
+    };
+  }
+
+  return { eligible: true, mode: rawMethod || 'legacy' };
+}
+
+/**
+ * Normalizes either a STAGE.* id or a canonical display status string
+ * (e.g. "Accepted", "Preparing", "Ready", "Out for Delivery", "Delivered", "Cancelled", "Rejected").
+ */
+function resolveTargetTransition(toStageOrStatus) {
+  if (!toStageOrStatus) return null;
+  const raw = String(toStageOrStatus).trim();
+  if (STAGE_WRITE_STATUS[raw]) {
+    return { stage: raw, status: STAGE_WRITE_STATUS[raw], isAcceptOnly: false };
+  }
+  const norm = normaliseStatus(raw);
+  if (norm === 'accepted' || norm === 'accept') {
+    return { stage: STAGE.ORDERS, status: 'Accepted', isAcceptOnly: true };
+  }
+  if (norm === 'rejected' || norm === 'reject') {
+    return { stage: STAGE.CANCELLED, status: 'Cancelled', isAcceptOnly: false };
+  }
+  const mappedStage = STATUS_TO_STAGE.get(norm);
+  if (mappedStage && STAGE_WRITE_STATUS[mappedStage]) {
+    return { stage: mappedStage, status: STAGE_WRITE_STATUS[mappedStage], isAcceptOnly: false };
+  }
+  return null;
+}
+
+/**
+ * @returns {{allowed: boolean, status?: string, stage?: string, reason?: string}}
+ */
+export function planTransition(order, toStageOrStatus) {
   const from = stageOf(order);
-  const status = STAGE_WRITE_STATUS[toStage];
-  if (!status) return { allowed: false, reason: `Unknown stage "${toStage}"` };
+  const target = resolveTargetTransition(toStageOrStatus);
+  if (!target) return { allowed: false, reason: `Unknown stage "${toStageOrStatus}"` };
+
+  const { stage: toStage, status, isAcceptOnly } = target;
 
   if (from === STAGE.CANCELLED) {
     return { allowed: false, reason: 'This order was cancelled and cannot be moved on.' };
@@ -196,25 +317,35 @@ export function planTransition(order, toStage) {
   if (toStage === STAGE.CANCELLED) {
     return from === STAGE.COMPLETED
       ? { allowed: false, reason: 'This order was delivered. Raise a refund rather than cancelling.' }
-      : { allowed: true, status };
+      : { allowed: true, stage: toStage, status };
   }
 
   // MANDATORY KITCHEN PAYMENT-STATE GUARD
-  // Non-COD orders with unverified or pending payment must not transition to
-  // Accepted, Preparing, Ready, Out for Delivery, or Delivered.
-  if (typeof order === 'object' && order !== null) {
-    const rawMethod = String(order.paymentMethod || '').toLowerCase().trim();
-    const isCOD = rawMethod === 'cod' || rawMethod === 'cash on delivery' || rawMethod === 'cash' || rawMethod === 'wallet';
-    const payStatus = String(order.paymentStatus || '').toLowerCase().trim();
-    const isPaid = ['completed', 'paid', 'captured', 'verified', 'success'].includes(payStatus);
+  const paymentCheck = evaluateOrderPaymentEligibility(order);
+  if (!paymentCheck.eligible) {
+    return {
+      allowed: false,
+      reason: paymentCheck.reason,
+    };
+  }
 
-    // If an explicit non-COD payment method is specified, payment MUST be confirmed.
-    if (rawMethod && !isCOD && !isPaid) {
+  // Accepting an order moves Pending / Payment Pending / Placed / New -> Accepted
+  // within STAGE.ORDERS without jumping straight to Preparing.
+  if (isAcceptOnly) {
+    if (from !== STAGE.ORDERS) {
       return {
         allowed: false,
-        reason: `Payment is unverified (${order.paymentStatus || 'Pending'}). Non-COD orders cannot be accepted or prepared until payment is confirmed.`,
+        reason: `This order is already at "${from}" and cannot be accepted again.`,
       };
     }
+    const rawNorm = normaliseStatus(typeof order === 'string' ? order : order?.status);
+    if (rawNorm === 'accepted') {
+      return {
+        allowed: false,
+        reason: 'This order has already been accepted.',
+      };
+    }
+    return { allowed: true, stage: STAGE.ORDERS, status: 'Accepted' };
   }
 
   const fromIdx = STAGE_ORDER.indexOf(from);
@@ -226,5 +357,5 @@ export function planTransition(order, toStage) {
       reason: `This order is already at "${from}" and cannot go back to "${toStage}".`,
     };
   }
-  return { allowed: true, status };
+  return { allowed: true, stage: toStage, status };
 }

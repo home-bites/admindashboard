@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
+import { getFunctions, httpsCallable } from "firebase/functions";
+import { app } from "../../firebase/firebaseConfig";
 import {
   SLOT_CONFIG,
   STATUS_CONFIG,
@@ -35,6 +37,15 @@ export const SubscriptionDetailDrawer = ({
 }) => {
   const [activeTab, setActiveTab] = useState("overview");
   const [calendarWeekOffset, setCalendarWeekOffset] = useState(0);
+  const [diagLoading, setDiagLoading] = useState(false);
+  const [diagResult, setDiagResult] = useState(null);
+  const [diagError, setDiagError] = useState("");
+  const [reconcileCategory, setReconcileCategory] = useState("AUTO_LEDGER");
+  const [reconcileRef, setReconcileRef] = useState("");
+  const [reconcileAmount, setReconcileAmount] = useState("");
+  const [reconcileReason, setReconcileReason] = useState("");
+  const [reconcileBusy, setReconcileBusy] = useState(false);
+  const [reconcileStatus, setReconcileStatus] = useState("");
   const panelRef = useRef(null);
   const closeRef = useRef(null);
 
@@ -767,6 +778,149 @@ export const SubscriptionDetailDrawer = ({
                     </div>
                   )}
                 </div>
+              </div>
+
+              {/* Payment Evidence & Administrative Reconciliation */}
+              <div className="rounded-2xl border border-[#E1E6E0] bg-white p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 className="font-bold text-slate-900 text-xs">
+                      Payment Evidence & Snapshot Integrity
+                    </h4>
+                    <p className="text-[11px] text-slate-500">
+                      {sub.purchaseSnapshot || typeof sub.actualAmountPaidPaise === "number"
+                        ? "Authoritative payment snapshot present."
+                        : "Missing authoritative payment snapshot — requires diagnosis or reconciliation."}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={diagLoading}
+                    onClick={async () => {
+                      setDiagLoading(true);
+                      setDiagError("");
+                      setReconcileStatus("");
+                      try {
+                        const fn = httpsCallable(getFunctions(app), "adminDiagnoseSubscriptionPayment");
+                        const res = await fn({ subscriptionId: sub.id });
+                        setDiagResult(res.data);
+                      } catch (err) {
+                        setDiagError(err.message || "Diagnostic failed.");
+                      } finally {
+                        setDiagLoading(false);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition disabled:opacity-50"
+                  >
+                    {diagLoading ? "Diagnosing..." : "Diagnose Evidence"}
+                  </button>
+                </div>
+
+                {diagError && (
+                  <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                    {diagError}
+                  </div>
+                )}
+
+                {diagResult && (
+                  <div className="p-3 rounded-xl bg-[#FAF8F5] border border-slate-200 space-y-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-700">Resolution Status:</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${diagResult.resolveResult?.success ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>
+                        {diagResult.resolveResult?.success
+                          ? `Verified (${diagResult.resolveResult.source})`
+                          : (diagResult.resolveResult?.reason || "RECONCILIATION_REQUIRED")}
+                      </span>
+                    </div>
+                    {diagResult.missingFields?.length > 0 && (
+                      <div className="text-[11px] text-rose-700">
+                        Missing Fields: <span className="font-mono">{diagResult.missingFields.join(", ")}</span>
+                      </div>
+                    )}
+                    {diagResult.recoveryPreview?.recovered && (
+                      <div className="text-[11px] text-emerald-700 font-semibold">
+                        Recoverable Evidence Found: {inr(diagResult.recoveryPreview.paidPaise / 100)} via {diagResult.recoveryPreview.source}
+                      </div>
+                    )}
+
+                    <div className="pt-2 border-t border-slate-200 space-y-2">
+                      <div className="font-bold text-slate-800 text-[11px]">Authorized Reconciliation</div>
+                      <select
+                        value={reconcileCategory}
+                        onChange={(e) => setReconcileCategory(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      >
+                        <option value="AUTO_LEDGER">Auto-Recover from Backend Ledger / Gateway</option>
+                        <option value="RAZORPAY_VERIFIED">Verify via Razorpay Payment ID</option>
+                        <option value="MANUAL_VERIFIED">Verified Manual Payment (UTR / Receipt)</option>
+                        <option value="COMPLIMENTARY_VERIFIED">Complimentary Assignment (₹0 Paid)</option>
+                        <option value="PROMOTIONAL_ZERO">Promotional Zero-Payable (₹0 Paid)</option>
+                      </select>
+
+                      {(reconcileCategory === "RAZORPAY_VERIFIED" || reconcileCategory === "MANUAL_VERIFIED") && (
+                        <input
+                          type="text"
+                          value={reconcileRef}
+                          onChange={(e) => setReconcileRef(e.target.value)}
+                          placeholder={reconcileCategory === "RAZORPAY_VERIFIED" ? "Razorpay Payment ID (pay_...)" : "Bank UTR / Receipt Reference (>= 6 chars)"}
+                          className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                      )}
+
+                      {reconcileCategory === "MANUAL_VERIFIED" && (
+                        <input
+                          type="number"
+                          value={reconcileAmount}
+                          onChange={(e) => setReconcileAmount(e.target.value)}
+                          placeholder="Verified Paid Amount (INR)"
+                          className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        />
+                      )}
+
+                      <input
+                        type="text"
+                        value={reconcileReason}
+                        onChange={(e) => setReconcileReason(e.target.value)}
+                        placeholder="Mandatory admin reason (>= 10 characters)"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      />
+
+                      <button
+                        type="button"
+                        disabled={reconcileBusy || reconcileReason.trim().length < 10}
+                        onClick={async () => {
+                          setReconcileBusy(true);
+                          setReconcileStatus("");
+                          setDiagError("");
+                          try {
+                            const fn = httpsCallable(getFunctions(app), "adminReconcileSubscriptionPayment");
+                            const res = await fn({
+                              subscriptionId: sub.id,
+                              reconciliationCategory: reconcileCategory,
+                              transactionReference: reconcileRef.trim(),
+                              verifiedPaidRupees: reconcileAmount ? Number(reconcileAmount) : undefined,
+                              reason: reconcileReason.trim(),
+                            });
+                            setReconcileStatus(`Reconciled (${inr((res.data?.actualAmountPaidPaise || 0) / 100)}) via ${res.data?.source}`);
+                          } catch (err) {
+                            setDiagError(err.message || "Reconciliation failed.");
+                          } finally {
+                            setReconcileBusy(false);
+                          }
+                        }}
+                        className="w-full py-2 rounded-xl bg-[#245B43] hover:bg-[#1E4D38] text-white font-bold text-xs transition disabled:opacity-50"
+                      >
+                        {reconcileBusy ? "Reconciling..." : "Confirm Authorized Reconciliation"}
+                      </button>
+
+                      {reconcileStatus && (
+                        <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
+                          {reconcileStatus}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}

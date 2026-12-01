@@ -779,26 +779,32 @@ export const Orders = () => {
     return () => unsub();
   }, [selectedOrder]);
 
+  const statusInFlightRef = React.useRef(new Set());
   const handleUpdateStatus = async (orderId, newStatus) => {
+    if (statusInFlightRef.current.has(orderId)) return;
+    statusInFlightRef.current.add(orderId);
     try {
-      await updateOrderStatus(orderId, newStatus, user);
-      addToast(`Order #${orderId} status updated to ${newStatus}`, "success");
+      const res = await updateOrderStatus(orderId, newStatus, user);
+      const effectiveStatus = res?.status || newStatus;
+      addToast(`Order #${orderId} status updated to ${effectiveStatus}`, "success");
       
       setSelectedOrder((prev) => {
         if (prev && prev.id === orderId) {
-          return { ...prev, status: newStatus };
+          return { ...prev, status: effectiveStatus };
         }
         return prev;
       });
       
       setActiveMenuOrder((prev) => {
         if (prev && prev.id === orderId) {
-          return { ...prev, status: newStatus };
+          return { ...prev, status: effectiveStatus };
         }
         return prev;
       });
     } catch (err) {
       addToast(`Failed to update order status: ${err.message}`, "error");
+    } finally {
+      statusInFlightRef.current.delete(orderId);
     }
   };
 

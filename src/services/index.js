@@ -1,5 +1,6 @@
 import { signInWithEmailAndPassword, signOut as firebaseSignOut, sendPasswordResetEmail } from "firebase/auth";
 import { arrayUnion, serverTimestamp, Timestamp, deleteField } from "firebase/firestore";
+import { getFunctions, httpsCallable } from "firebase/functions";
 import { auth, isFirebaseConfigured } from "../firebase/firebaseConfig";
 import * as repos from "../repositories";
 import { planTransition } from "../lib/orderStages";
@@ -284,71 +285,19 @@ export const OrderService = {
 
   async updateOrderStatus(orderId, status, actor) {
     try {
-      // PRE-WRITE PAYMENT GUARD: Non-COD orders must have verified payment before advancing
       const currentOrder = await repos.orderRepository.getById(orderId);
+      let targetStatus = status;
       if (currentOrder) {
         const plan = planTransition(currentOrder, status);
         if (!plan.allowed) {
           throw new Error(plan.reason || `Transition to ${status} is not allowed.`);
         }
+        targetStatus = plan.status || status;
       }
 
-      const updateData = {
-        status,
-        statusHistory: arrayUnion({
-          status,
-          timestamp: Timestamp.now(),
-        }),
-        updatedAt: serverTimestamp(),
-      };
-      if (status === "Delivered") {
-        updateData.verificationVerifiedAt = serverTimestamp();
-        updateData.verificationStatus = true;
-        updateData.assignmentStatus = "Completed";
-      }
-      const result = await repos.orderRepository.update(orderId, updateData);
-      await repos.auditLogRepository.logAction(actor?.uid || "system", "orders", "ORDER_STATUS_UPDATE", { orderId, status });
-      
-      // Sync delivery partner status to Available upon delivery completion
-      if (status === "Delivered") {
-        try {
-          const order = await repos.orderRepository.getById(orderId);
-          if (order && order.assignedPartnerId) {
-            await repos.deliveryPartnerRepository.update(order.assignedPartnerId, {
-              currentStatus: "Available",
-              isAvailable: true
-            });
-          }
-        } catch (partnerErr) {
-          console.warn("Could not update delivery partner status:", partnerErr.message);
-        }
-      }
-      
-      /* Notifications are the server's job, not this page's.
-       *
-       * Two bugs lived in the block that used to be here.
-       *
-       * First, `onOrderUpdated` in functions/index.js already raises a
-       * notification for every status change, so each transition produced
-       * two: one from the trigger and one from this browser. They were not
-       * even the same shape, and the trigger's `createNotificationOnce`
-       * idempotency could not collapse a document it did not write.
-       *
-       * Second, and worse, the rider notification here was written with
-       * `type: "orders"` and nothing else to say who it was for. A person who
-       * uses one account in both apps — orders dinner, rides in the evening —
-       * has the same uid in both, so "Order #… is ready! Please pick it up
-       * from the Home Chef" appeared in their *customer* app, next to an
-       * earnings deposit of ₹0.00. The server now derives the audience from
-       * the notification's type, which is the only thing that can tell a
-       * partner message from a customer one when the recipient is the same
-       * person.
-       *
-       * If a status transition needs to tell the rider something, add it to
-       * `onOrderUpdated` with a type from PARTNER_NOTIFICATION_TYPES. Do not
-       * write it from here. */
-
-      return result;
+      const fn = httpsCallable(getFunctions(), "adminTransitionOrderStatus");
+      const res = await fn({ orderId, targetStatus });
+      return res?.data || { success: true, orderId, status: targetStatus };
     } catch (e) {
       reportWriteFailure("updateOrderStatus", e);
     }
